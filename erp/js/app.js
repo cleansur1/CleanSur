@@ -6,7 +6,7 @@ import { Formatter } from './models.js';
 import { db } from './db.js';
 import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } from './supabase_admin.js';
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
-import { DashboardView } from './views/dashboard.js?v=dashboard-clean-1';
+import { DashboardView } from './views/dashboard.js?v=profit-sales-1';
 import { VentasView } from './views/ventas.js?v=store-account-1';
 import { ComprasView } from './views/compras.js?v=modal-close-4';
 import { ProductosView } from './views/productos.js?v=product-margin-1';

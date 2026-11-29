@@ -12,27 +12,49 @@ let chartRentabilidad = null;
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[character]);
 
+function saleProfit(sale, productsById) {
+  const total = Number(sale.total);
+  if (sale.total == null || !Number.isFinite(total)) return null;
+  if (Number(sale.total_cost) > 0) return { amount: total - Number(sale.total_cost), estimated: false };
+
+  const items = sale.items;
+  if (!Array.isArray(items) || !items.length) return null;
+  let cost = 0;
+  let estimated = false;
+  for (const item of items) {
+    if (Number(item.total_cost) > 0) {
+      cost += Number(item.total_cost);
+      continue;
+    }
+    const product = productsById.get(item.product_id);
+    const quantity = Number(item.quantity_base ?? (Number(item.quantity) * Number(item.factor_to_base ?? 1)));
+    const unitCost = Number(product?.caviahue_cost) || Number(product?.purchase_cost);
+    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost <= 0) return null;
+    cost += Math.round(quantity * unitCost * 100) / 100;
+    estimated = true;
+  }
+  return { amount: Math.round((total - cost) * 100) / 100, estimated };
+}
+
 export const DashboardView = {
   render(container) {
     const central = window.app?.centralReadOnly && window.app.centralDashboard;
     const products = db.getProducts() || [];
     const sales = (db.getSales() || []).filter(s => s.status === 'COMPLETADA')
       .sort((left, right) => String(right.date).localeCompare(String(left.date)));
+    const productsById = new Map(products.map(product => [product.id, product]));
+    const profits = new Map(sales.map(sale => [sale, saleProfit(sale, productsById)]));
+    const measured = [...profits.values()].filter(Boolean);
+    const profit = measured.reduce((sum, result) => sum + result.amount, 0);
+    const estimatedCount = measured.filter(result => result.estimated).length;
+    const missingCount = Math.max(sales.length, Number(central?.sales) || 0) - measured.length;
     const metrics = db.getDashboardMetrics();
     if (central) {
-      const totalCMV = sales.reduce((sum, sale) => sum + (Number(sale.total_cost) || 0), 0);
-      const totalExpenses = db.getExpenses().reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
       const totalSales = Number(central.sales_total) || 0;
-      const grossMargin = totalSales - totalCMV;
       const stockValuedSale = products.reduce((sum, product) =>
         sum + Math.max(0, Number(product.current_stock) || 0) * (Number(product.sale_price) || 0), 0);
       Object.assign(metrics, {
         totalSales,
-        totalCMV,
-        grossMargin,
-        grossMarginPct: totalSales > 0 ? grossMargin / totalSales * 100 : 0,
-        totalExpenses,
-        estimatedResult: grossMargin - totalExpenses,
         stockValuedCost: Number(central.stock_value) || 0,
         stockValuedSale,
         potentialGain: stockValuedSale - (Number(central.stock_value) || 0),
@@ -113,56 +135,17 @@ export const DashboardView = {
             </div>
           </div>
 
-          <!-- CMV (Costo Mercadería) -->
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
             <div class="flex items-center justify-between text-slate-500 mb-1">
-              <span class="text-xs font-medium uppercase tracking-wider">Costo Mercadería (CMV)</span>
-              <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-                <i data-lucide="boxes" class="w-4 h-4"></i>
-              </div>
+              <span class="text-xs font-medium uppercase tracking-wider">Ganancia de ventas</span>
+              <i data-lucide="badge-dollar-sign" class="w-5 h-5 text-emerald-600"></i>
             </div>
-            <div class="text-xl font-bold text-slate-800">${Formatter.money(metrics.totalCMV)}</div>
-            <div class="text-[11px] text-slate-500 mt-1">Costo puesto Caviahue</div>
-          </div>
-
-          <!-- Margen Bruto -->
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div class="flex items-center justify-between text-slate-500 mb-1">
-              <span class="text-xs font-medium uppercase tracking-wider">Margen Bruto</span>
-              <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                <i data-lucide="pie-chart" class="w-4 h-4"></i>
-              </div>
+            <div class="text-xl font-bold ${profit < 0 ? 'text-rose-700' : 'text-emerald-700'}">
+              ${measured.length || !missingCount ? Formatter.money(profit) : 'Sin datos'}
             </div>
-            <div class="text-xl font-bold text-indigo-700">${Formatter.money(metrics.grossMargin)}</div>
-            <div class="text-[11px] font-semibold text-indigo-600 mt-1">
-              Margen ${Formatter.percent(metrics.grossMarginPct)}
-            </div>
-          </div>
-
-          <!-- Gastos Operativos -->
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div class="flex items-center justify-between text-slate-500 mb-1">
-              <span class="text-xs font-medium uppercase tracking-wider">Gastos Operativos</span>
-              <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-                <i data-lucide="receipt" class="w-4 h-4"></i>
-              </div>
-            </div>
-            <div class="text-xl font-bold text-rose-600">${Formatter.money(metrics.totalExpenses)}</div>
-            <div class="text-[11px] text-slate-500 mt-1">Alquiler, sueldos, gas, fletes</div>
-          </div>
-
-          <!-- Resultado Estimado -->
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div class="flex items-center justify-between text-slate-500 mb-1">
-              <span class="text-xs font-medium uppercase tracking-wider">Ganancia neta estimada</span>
-              <div class="w-8 h-8 rounded-lg ${metrics.estimatedResult >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'} flex items-center justify-center">
-                <i data-lucide="badge-dollar-sign" class="w-4 h-4"></i>
-              </div>
-            </div>
-            <div class="text-xl font-bold ${metrics.estimatedResult >= 0 ? 'text-emerald-700' : 'text-rose-700'}">
-              ${Formatter.money(metrics.estimatedResult)}
-            </div>
-            <div class="text-[11px] text-slate-500 mt-1">Ganancia bruta menos gastos registrados</div>
+            <div class="text-[11px] text-slate-500 mt-1">Total vendido menos costo de los productos vendidos</div>
+            ${estimatedCount ? `<div class="text-[11px] text-slate-500">${estimatedCount} ventas calculadas al costo actual</div>` : ''}
+            ${missingCount ? `<div class="text-[11px] text-amber-700">Total parcial · ${missingCount} ventas sin costo completo</div>` : ''}
           </div>
 
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -332,8 +315,7 @@ export const DashboardView = {
                   <th class="py-2.5 px-4">Cliente</th>
                   <th class="py-2.5 px-4">Medio de Pago</th>
                   <th class="py-2.5 px-4 text-right">Total</th>
-                  <th class="py-2.5 px-4 text-right">Margen $</th>
-                  <th class="py-2.5 px-4 text-right">Margen %</th>
+                  <th class="py-2.5 px-4 text-right">Ganancia</th>
                   <th class="py-2.5 px-4 text-center">Estado</th>
                 </tr>
               </thead>
@@ -345,8 +327,9 @@ export const DashboardView = {
                     <td class="py-2.5 px-4 font-medium text-slate-800">${escapeHtml(s.customer_name)}</td>
                     <td class="py-2.5 px-4 text-slate-600">${escapeHtml(s.payment_method)}</td>
                     <td class="py-2.5 px-4 text-right font-bold text-slate-800">${Formatter.money(s.total)}</td>
-                    <td class="py-2.5 px-4 text-right font-semibold text-emerald-600">${Formatter.money(s.gross_margin)}</td>
-                    <td class="py-2.5 px-4 text-right font-medium text-emerald-700">${Formatter.percent(s.gross_margin_pct)}</td>
+                    <td class="py-2.5 px-4 text-right font-semibold">
+                      ${profits.get(s) ? Formatter.money(profits.get(s).amount) : 'Sin costo completo'}
+                    </td>
                     <td class="py-2.5 px-4 text-center">
                       <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-bold ${s.status === 'COMPLETADA' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
                         ${escapeHtml(s.status)}
