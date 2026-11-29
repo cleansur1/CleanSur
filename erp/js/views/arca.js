@@ -28,8 +28,39 @@ async function renderTransfers(container) {
   const message = container.querySelector('[data-transfer-message]');
   try {
     const { orders } = await arca('transfer_list');
+    const sales = await call('/rest/v1/sales?' + new URLSearchParams({select:'id,sale_number,date,customer_name,total,status,payment_status,items,arca_invoice_id',payment_method:'eq.Transferencia Bancaria',order:'date.desc'}));
+    const invoices = await call('/rest/v1/arca_invoices?select=sale_id,punto_vta,nro_cbte,cae,estado&estado=eq.AUTORIZADA');
+    list.replaceChildren();
+    const ledger = document.createElement('div');
+    ledger.className = 'space-y-2';
+    const filter = document.createElement('select');
+    filter.className = 'rounded border p-2';
+    for (const [v,t] of [['','Todas las ventas'],['paid','Pendientes de facturar'],['pending','Pendientes de pago'],['invoiced','Facturadas'],['cancelled','Anuladas']]) filter.add(new Option(t,v));
+    list.append(filter,ledger);
+    const draw = () => {
+      ledger.replaceChildren();
+      for (const sale of sales) {
+        const invoice = invoices.find(i => i.sale_id === sale.id);
+        const state = invoice ? 'invoiced' : /ANUL|CANCEL/i.test(sale.status) ? 'cancelled' : sale.payment_status === 'PAGADO' ? 'paid' : 'pending';
+        if (filter.value && filter.value !== state) continue;
+        const row = document.createElement('div');
+        row.className = 'rounded-lg border p-3 space-y-2';
+        const title = document.createElement('strong');
+        title.textContent = [sale.sale_number,sale.date,sale.customer_name,Formatter.money(Number(sale.total))].join(' · ');
+        const status = document.createElement('p');
+        status.className = state === 'invoiced' ? 'text-green-700 font-semibold' : state === 'cancelled' ? 'text-red-700' : 'text-amber-700';
+        status.textContent = invoice ? 'Facturada · Factura C '+number(invoice.punto_vta,invoice.nro_cbte)+' · CAE '+invoice.cae : ({paid:'Pendiente de facturar',pending:'Pendiente de pago',cancelled:'Anulada'})[state];
+        const details = document.createElement('details');
+        const label = document.createElement('summary'); label.textContent = 'Ver detalle'; details.append(label);
+        for (const item of Array.isArray(sale.items) ? sale.items : []) {
+          const line = document.createElement('p'); line.textContent = (item.product_name || item.name || item.sku || '')+' × '+(item.quantity || 0); details.append(line);
+        }
+        row.append(title,status,details); ledger.append(row);
+      }
+    };
+    filter.onchange = draw; draw();
     if (!container.isConnected) return;
-    summary.textContent = orders.length ? '' : 'No hay transferencias pendientes de acreditación o facturación.';
+    summary.textContent = sales.length + ' ventas por transferencia · ' + orders.length + ' pedidos pendientes de gestión.';
     for (const order of orders) {
       const row = document.createElement('form');
       row.dataset.fiscalTransfer = '';
