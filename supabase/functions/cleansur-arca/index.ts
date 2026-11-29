@@ -215,14 +215,10 @@ Deno.serve(async (req) => {
         return reply({ error: "Pedido inválido." }, 400);
       }
       if (body.action === "transfer_confirm") {
-        if (typeof body.reference !== "string" || typeof body.amount !== "number" || !Number.isFinite(body.amount)) {
-          return reply({ error: "Completá la referencia y el importe acreditado." }, 400);
-        }
-        const confirmed = await service.rpc("cleansur_confirm_transfer", {
-          p_order: body.orderId, p_reference: body.reference, p_amount: body.amount, p_actor: data.user.id,
+        const confirmed = await service.rpc("cleansur_confirm_transfer_total", {
+          p_order: body.orderId, p_actor: data.user.id,
         });
-        if (confirmed.error) return reply({ error: confirmed.error.code === "23505"
-          ? "La referencia ya está acreditada en otro pedido." : confirmed.error.message }, 400);
+        if (confirmed.error) return reply({ error: confirmed.error.message }, 400);
       }
       try {
         return reply(await invoiceTransfer(body.orderId));

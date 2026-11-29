@@ -77,9 +77,11 @@ async function renderTransfers(container) {
       row.append(title);
       const controls = document.createElement('div');
       controls.className = 'flex flex-wrap items-end gap-2';
-      controls.innerHTML = order.accredited ? '<p>Transferencia acreditada.</p>' :
-        '<label class="text-sm">Referencia bancaria<input name="reference" required minlength="4" maxlength="100" class="block rounded border p-2"></label>' +
-        '<label class="text-sm">Importe acreditado<input name="amount" type="number" required min="0.01" step="0.01" class="block rounded border p-2"></label>';
+      if (order.accredited) {
+        const paid = document.createElement('p');
+        paid.textContent = 'Transferencia acreditada.';
+        controls.append(paid);
+      }
       const button = document.createElement('button');
       button.type = 'submit';
       button.className = 'rounded-lg bg-[#0E3A6B] px-3 py-2 font-semibold text-white';
@@ -95,16 +97,13 @@ async function renderTransfers(container) {
       row.onsubmit = async event => {
         event.preventDefault();
         if (button.disabled || button.hidden) return;
-        if (!order.accredited && !confirm('¿Verificaste el ingreso del dinero de ' + order.number +
-          ' en tu cuenta? Esto habilita la emisión real de una Factura C para Consumidor Final.')) return;
+        if (!order.accredited && !confirm('¿Confirmás que se acreditó el total de ' + Formatter.money(Number(order.total)) +
+          ' para el pedido ' + order.number + '? Esto habilita la emisión de la Factura C.')) return;
         button.disabled = true;
         message.textContent = '';
         try {
           await refreshAdminSession();
           const fields = { orderId: order.id };
-          if (!order.accredited) Object.assign(fields, {
-            reference: row.elements.reference.value.trim(), amount: row.elements.amount.valueAsNumber
-          });
           const result = await arca(order.accredited ? 'transfer_invoice' : 'transfer_confirm', fields);
           const status = result.state === 'invoiced' ? 'Factura C autorizada por ARCA.' :
             result.state === 'awaiting_delivery' ? 'Transferencia acreditada. La factura se solicitará al confirmar la entrega.' :
@@ -135,7 +134,7 @@ export const ArcaView = {
         <p data-fiscal-error role="alert" class="text-red-700"></p>
         <section class="space-y-3 rounded-lg border p-4">
           <h2 class="font-semibold">Transferencias y facturas</h2>
-          <p class="text-sm">Confirmá la acreditación solo cuando el importe aparezca en tu cuenta. Usá la referencia de la operación bancaria.</p>
+          <p class="text-sm">Confirmá la acreditación solo cuando el total del pedido figure en tu cuenta.</p>
           <p data-transfer-summary>Cargando transferencias…</p>
           <p data-transfer-message role="status"></p>
           <div data-transfer-list class="space-y-3"></div>
