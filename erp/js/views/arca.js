@@ -59,10 +59,24 @@ async function renderTransfers(container) {
         for (const item of Array.isArray(sale.items) ? sale.items : []) {
           const line = document.createElement('p'); line.textContent = (item.product_name || item.name || item.sku || '')+' × '+(item.quantity || 0); details.append(line);
         }
-        row.append(title,status,details); ledger.append(row);
+        const actions=document.createElement('div'); actions.className='flex flex-wrap gap-2';
+        const action=(label,icon,fn)=>{const b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.className='rounded border p-2';const i=document.createElement('i');i.setAttribute('data-lucide',icon);b.append(i);b.onclick=fn;actions.append(b);};
+        action('Ver','eye',()=>{details.open=!details.open;});
+        if(state==='pending' && !sale.arca_invoice_id){
+          action('Editar medio de pago','pencil',async()=>{
+            const method=prompt('Medio de pago: Transferencia Bancaria, Efectivo contra entrega, Cuenta Corriente o Mercado Pago','Transferencia Bancaria');
+            if(!method || !['Transferencia Bancaria','Efectivo contra entrega','Cuenta Corriente','Mercado Pago'].includes(method))return;
+            try{await call('/rest/v1/rpc/stayclean_staff_manage_history',{method:'POST',body:{p_number:sale.sale_number,p_action:'edit',p_method:method}});await renderTransfers(container);}catch(e){message.textContent=e.message;}
+          });
+          action('Anular venta','trash-2',async()=>{
+            if(!confirm('¿Anular '+sale.sale_number+'? Se reintegrará el stock.'))return;
+            try{await call('/rest/v1/rpc/stayclean_staff_manage_history',{method:'POST',body:{p_number:sale.sale_number,p_action:'void',p_method:null}});await renderTransfers(container);}catch(e){message.textContent=e.message;}
+          });
+        }
+        row.append(title,status,actions,details); ledger.append(row);
       }
     };
-    filter.onchange = from.onchange = to.onchange = draw; draw();
+    filter.onchange = from.onchange = to.onchange = ()=>{draw();window.lucide?.createIcons();}; draw(); window.lucide?.createIcons();
     if (!container.isConnected) return;
     summary.textContent = sales.length + ' ventas por transferencia · ' + orders.length + ' pedidos pendientes de gestión.';
     for (const order of orders) {
