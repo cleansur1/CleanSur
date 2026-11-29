@@ -1,6 +1,7 @@
 import { getAdminSession, refreshAdminSession } from '../supabase_admin.js';
 import { STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from '../supabase_public.js';
 import { Formatter } from '../models.js';
+import { salesDialog } from './sales_dialog.js';
 
 async function call(path, { method = 'GET', body } = {}) {
   const token = getAdminSession()?.access_token;
@@ -123,11 +124,16 @@ async function renderTransfers(container, invoiceRequest = authorizedInvoices())
           row.onsubmit = async event => {
             event.preventDefault();
             if (button.disabled || button.hidden) return;
-            if (!order.accredited && !confirm('¿Confirmás que se acreditó el total de ' + Formatter.money(Number(order.total)) +
-              ' para el pedido ' + order.number + '? Esto habilita la emisión de la Factura C.')) return;
             button.disabled = true;
-            message.textContent = '';
             try {
+              if (!order.accredited && !await salesDialog(
+                'Confirmar acreditación',
+                '¿Se acreditó el total de ' + Formatter.money(Number(order.total)) + ' para el pedido ' +
+                  order.number + '? Esto habilita la emisión de la Factura C.',
+                'Confirmar acreditación'
+              )) return;
+              if (!row.isConnected) return;
+              message.textContent = '';
               await refreshAdminSession();
               const fields = { orderId: order.id };
               const result = await arca(order.accredited ? 'transfer_invoice' : 'transfer_confirm', fields);
@@ -228,16 +234,24 @@ export const ArcaView = {
       form.hidden = false;
       form.onsubmit = async (event) => {
         event.preventDefault();
-        if (!confirm('¿Confirmás la solicitud de una Factura C real para la venta ' + sale.sale_number + '?')) return;
-        const submit = form.querySelector('button');
+        const submit = form.querySelector('button[type="submit"]');
+        if (submit.disabled) return;
+        const iva = Number(select.value);
         submit.disabled = true;
-        error.textContent = '';
         try {
-          await arca('issue', { saleId: authorizedSale, iva: Number(select.value) });
+          if (!await salesDialog(
+            'Solicitar CAE',
+            '¿Confirmás la emisión de una Factura C real para la venta ' + sale.sale_number + '?',
+            'Solicitar CAE'
+          ) || !form.isConnected) return;
+          error.textContent = '';
+          await arca('issue', { saleId: authorizedSale, iva });
           if (panel.isConnected) await this.render(container);
         } catch (failure) {
           error.textContent = failure.message;
           form.hidden = true;
+        } finally {
+          submit.disabled = false;
         }
       };
     } catch (failure) {
