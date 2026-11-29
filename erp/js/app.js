@@ -1,12 +1,12 @@
 // Controlador Principal & Router para Limpieza Caviahue ERP v6.0
 import { orderAlertRequest, setupOrderPush, stopOrderPush, markOrderReviewed } from './order_alerts.js';
-import { salesDialog } from './views/sales_dialog.js';
+import { salesDialog } from './views/sales_dialog.js?v=store-account-1';
 import { Formatter } from './models.js';
 import { db } from './db.js';
 import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } from './supabase_admin.js';
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
 import { DashboardView } from './views/dashboard.js?v=dashboard-clean-1';
-import { VentasView } from './views/ventas.js?v=preparation-archive-1';
+import { VentasView } from './views/ventas.js?v=store-account-1';
 import { ComprasView } from './views/compras.js?v=manual-invoice-5';
 import { ProductosView } from './views/productos.js?v=commercial-presentations-1';
 import { StockView } from './views/stock.js?v=6.0';

@@ -3,7 +3,8 @@
 
 import { bindArchive, isCancelled } from './archive.js?v=2';
 import { escapePresentation as escapeHtml } from '../presentations.js?v=1';
-import { salesDialog } from './sales_dialog.js';
+import { salesDialog } from './sales_dialog.js?v=store-account-1';
+import { markOrderReviewed, orderAlertRequest } from '../order_alerts.js';
 import { db } from '../db.js';
 import { getAdminSession } from '../supabase_admin.js';
 import { STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from '../supabase_public.js';
@@ -11,7 +12,7 @@ import { Formatter } from '../models.js';
 
 export const PedidosView = {
   render(container) {
-    const orders = db.getOrders();
+    const orders = db.getOrders().filter(order => !order.converted_to_sale_number && String(order.status).toUpperCase() !== 'ENTREGADO');
 
     container.innerHTML = `
       <div class="space-y-6 animate-fade-in">
@@ -60,12 +61,12 @@ export const PedidosView = {
                           ${escapeHtml(o.status)}
                         </span>
                       </td>
-                      <td class="py-3 px-4 text-slate-600">${escapeHtml(o.payment_method)}</td>
+                      <td data-preparation-method class="py-3 px-4 text-slate-600">${escapeHtml(o.payment_method)}</td>
                       <td class="py-3 px-4 text-right font-bold text-slate-900">${Formatter.money(o.total)}</td>
                       <td data-archive-actions class="py-3 px-4 text-center space-x-2">
                         ${!cancelled && String(o.status).toUpperCase() !== 'ENTREGADO' && !o.converted_to_sale_number ? `
                           <button onclick="window.pedidosModule.convertOrder('${o.id}', this)" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-sm">
-                            Convertir en Venta
+                            Ver y confirmar entrega
                           </button>
                           ${window.app.centralReadOnly && ['','PENDING','PENDIENTE','UNPAID','REJECTED','RECHAZADO'].includes(String(o.payment_status || '').toUpperCase()) ? `<button onclick="window.pedidosModule.cancelOrder('${o.id}', this)" title="Eliminar pedido" aria-label="Eliminar pedido" class="inline-flex p-2 text-rose-700 hover:bg-rose-100 rounded"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
                         ` : `
@@ -110,11 +111,58 @@ window.pedidosModule = {
   },
   async convertOrder(orderId, button) {
     const central = window.app.centralReadOnly;
-    const message = central
-      ? '¿Registrar la entrega y convertir el pedido en venta? Se conserva el estado de pago y el stock ya descontado.'
-      : '¿Convertir este pedido en venta y registrar el movimiento de stock?';
-    if (!await salesDialog('Convertir en venta', message, 'Confirmar entrega')) return;
+    if (button.disabled) return;
+    const order = db.getOrders().find(row => row.id === orderId);
+    if (!order) return;
+    const items = Array.isArray(order.items) ? order.items : [];
+    const detail = document.createElement('div');
+    detail.className = 'space-y-3';
+    const address = [order.delivery_address, order.delivery_city].filter(Boolean).join(', ');
+    detail.innerHTML = `
+      <p class="font-semibold">${escapeHtml(order.customer_name)}</p>
+      ${address ? `<p>${escapeHtml(address)}</p>` : ''}
+      <p data-current-payment>${escapeHtml(order.payment_method || 'Pago a coordinar')} · ${escapeHtml(order.payment_status || order.status)}</p>
+      <ul class="space-y-2 border-y py-3">${items.map(item =>
+        `<li class="flex justify-between gap-2"><span>${escapeHtml(item.quantity)} × ${escapeHtml(item.product_name || item.name || '')} ${escapeHtml(item.unit_name || '')}</span><span>${item.subtotal == null ? '' : Formatter.money(Number(item.subtotal))}</span></li>`).join('')}</ul>
+      <p class="text-right font-bold">Total ${Formatter.money(Number(order.total))}</p>
+      <p class="text-xs text-slate-600">Confirmá cuando hayas entregado el pedido. Se registrará como venta.</p>`;
+    if (central && !order.mercadopago_order_id && (!order.payment_status || order.payment_status === 'PENDIENTE')) {
+      const section = document.createElement('div');
+      section.className = 'space-y-2 rounded-lg border p-3';
+      section.innerHTML = '<label class="block font-semibold">Medio de pago <select class="block w-full rounded border p-2"></select></label>'
+        + '<button type="button" data-preparation-payment class="rounded border px-3 py-2">Guardar medio de pago</button><p role="status"></p>';
+      const select = section.querySelector('select');
+      for (const method of ['Efectivo contra entrega', 'Transferencia Bancaria', 'Cuenta Corriente', 'Mercado Pago']) {
+        select.add(new Option(method, method));
+      }
+      select.value = order.payment_method;
+      const save = section.querySelector('button');
+      const status = section.querySelector('[role="status"]');
+      save.onclick = async () => {
+        if (!select.value || save.disabled) return;
+        const dialog = detail.closest('dialog');
+        const confirm = dialog.querySelector('[value="accept"]');
+        const method = select.value;
+        save.disabled = confirm.disabled = true;
+        try {
+          await orderAlertRequest('rpc/stayclean_staff_manage_history', {
+            p_number: order.order_number, p_action: 'edit', p_method: method
+          });
+          db.centralSetTable('orders', db.getOrders().map(row => row.id === orderId
+            ? { ...row, payment_method: method } : row));
+          detail.querySelector('[data-current-payment]').textContent = method + ' · ' + (order.payment_status || order.status);
+          const tablePayment = button.closest('tr')?.querySelector('[data-preparation-method]');
+          if (tablePayment) tablePayment.textContent = method;
+          status.textContent = 'Medio de pago guardado.';
+        } catch (error) { status.textContent = error.message; }
+        finally { save.disabled = confirm.disabled = false; }
+      };
+      detail.append(section);
+    }
     button.disabled = true;
+    const confirmation = salesDialog('Pedido ' + order.order_number, detail, 'Confirmar entrega');
+    if (central) markOrderReviewed(order.order_number).catch(console.warn);
+    if (!await confirmation) { button.disabled = false; return; }
     try {
       let sale;
       if (central) {

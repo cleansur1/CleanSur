@@ -1,3 +1,4 @@
+import { lockStoreOverlays } from './store-viewport.js?v=1';
 import { downloadOrderRemito } from './order_remito.js?v=2';
 import { publicPresentations } from './presentations.js?v=1';
 // Controlador de Tienda Nube / Catálogo Público para Clientes
@@ -30,6 +31,7 @@ class TiendaStandaloneApp {
     this.loadProducts().finally(() => this.watchCatalogTotal());
     this.restoreCustomerSession();
     this.setupEventListeners();
+    lockStoreOverlays();
     this.setupAccountDialog();
     this.updateProfileUI();
     this.updateCartBadge();
@@ -168,12 +170,12 @@ class TiendaStandaloneApp {
   }
 
   async showOrderReceipts() {
-    const content = this.showStoreDialog('Mis pedidos');
+    const content = this.showStoreDialog('Historial de compras');
     content.textContent = 'Cargando pedidos…';
     const [orders, profile] = await Promise.all([staycleanCustomerOrders(), staycleanCustomerProfile()]);
     if (!content.closest('dialog').open || content.textContent !== 'Cargando pedidos…') return;
     const renderOrders = () => {
-      this.showStoreDialog('Mis pedidos');
+      this.showStoreDialog('Historial de compras');
       if (!orders.length) {
         content.textContent = 'Todavía no tenés pedidos.';
         return;
@@ -192,15 +194,21 @@ class TiendaStandaloneApp {
       const items = Array.isArray(order.items) ? order.items : [];
       content.innerHTML = `
         <p class="text-lg font-bold">Pedido ${escapeCatalogText(order.number)}</p>
-        <p>${escapeCatalogText(new Date(order.date).toLocaleString('es-AR'))} · ${escapeCatalogText(order.status)}</p>
-        <p>Cliente: ${escapeCatalogText(profile.name)}<br>Entrega: ${escapeCatalogText([profile.address, profile.city].filter(Boolean).join(', '))}</p>
+        <p>${escapeCatalogText(new Date(order.date).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }))} · ${escapeCatalogText(order.status)}</p>
+        <p>Cliente: ${escapeCatalogText(order.customer_name || profile?.name)}${order.delivery_address ? '<br>Entrega: ' + escapeCatalogText([order.delivery_address, order.delivery_city].filter(Boolean).join(', ')) : ''}</p>
         <ul class="divide-y divide-slate-200 border-y border-slate-200">
           ${items.map(item => `<li class="flex justify-between gap-4 py-2"><span>${escapeCatalogText(item.quantity)} × ${escapeCatalogText(item.product_name)} ${escapeCatalogText(item.unit_name)}</span><strong>${Formatter.money(Number(item.subtotal))}</strong></li>`).join('')}
         </ul>
         <p class="text-right text-lg font-bold">Total ${Formatter.money(Number(order.total))}</p>
+        ${order.invoice ? `<section class="rounded-xl bg-sky-50 p-4">
+          <h3 class="font-bold">Factura autorizada por ARCA</h3>
+          <p>${escapeCatalogText(order.invoice.tipo_cbte)} · ${escapeCatalogText(String(order.invoice.punto_vta).padStart(5, '0'))}-${escapeCatalogText(String(order.invoice.nro_cbte).padStart(8, '0'))}</p>
+          <p>Emisión ${escapeCatalogText(order.invoice.fecha_cbte)} · Total ${Formatter.money(Number(order.invoice.importe_total))}</p>
+          <p>CAE ${escapeCatalogText(order.invoice.cae)}</p>
+        </section>` : ''}
         <p class="text-xs text-slate-600">Comprobante de pedido. Sin validez como factura fiscal ni comprobante de pago.</p>
         <div class="flex flex-wrap justify-between gap-3">
-          <button type="button" data-back-orders class="font-semibold text-[#0E3A6B] underline">Volver a mis pedidos</button>
+          <button type="button" data-back-orders class="font-semibold text-[#0E3A6B] underline">Volver al historial</button>
           <button type="button" data-download-remito class="btn-stayclean rounded-xl px-4 py-2 font-bold">Descargar remito PDF</button>
         </div>
         <p data-remito-status role="status" class="text-sm text-slate-600"></p>`;
@@ -232,7 +240,7 @@ class TiendaStandaloneApp {
         try {
           await (action === 'profile' ? this.openProfileModal() : this.showOrderReceipts());
         } catch (error) {
-          this.showNotice(error.message, action === 'orders' ? 'Mis pedidos' : 'Mis datos');
+          this.showNotice(error.message, action === 'orders' ? 'Historial de compras' : 'Mis datos');
         }
       } else {
         this.showAccountMode(action);
@@ -251,9 +259,13 @@ class TiendaStandaloneApp {
     this.accountForm.addEventListener('submit', event => this.submitAccountForm(event));
 
     const fragment = new URLSearchParams(location.hash.slice(1));
-    if (fragment.get('type') === 'recovery') {
+    const query = new URLSearchParams(location.search);
+    const recovering = fragment.get('type') === 'recovery' || fragment.has('error_code') || query.has('recuperar') || query.has('error_code');
+    if (recovering) {
       this.recoveryToken = fragment.get('access_token');
-      history.replaceState(history.state, '', location.pathname + location.search);
+      query.delete('recuperar');
+      for (const key of ['error', 'error_code', 'error_description', 'code']) query.delete(key);
+      history.replaceState(history.state, '', location.pathname + (query.size ? '?' + query : ''));
       if (this.recoveryToken) this.showAccountMode('newPassword');
       else this.showAccountMode('reset', 'El enlace venció. Pedí uno nuevo.');
     }
@@ -322,11 +334,13 @@ class TiendaStandaloneApp {
           this.showAccountMode('login', 'Revisá tu correo para confirmar la cuenta.');
           break;
         case 'reset':
-          await staycleanAuthReset(email, location.origin + location.pathname);
-          this.showAccountMode('login', 'Si existe una cuenta con ese correo, recibirás un enlace para recuperar tu contraseña.');
+          await staycleanAuthReset(email, new URL('../../tienda/', import.meta.url).href);
+          this.showAccountMode('login', 'Si existe una cuenta con ese correo, vas a recibir un enlace. Revisá también Correo no deseado.');
           break;
         case 'newPassword':
+          if (!this.recoveryToken) throw Error('El enlace venció. Pedí uno nuevo.');
           await staycleanAuthUpdatePassword(password, this.recoveryToken);
+          await staycleanAuthSignOut();
           this.recoveryToken = null;
           this.showAccountMode('login', 'Contraseña actualizada. Ya podés ingresar.');
           break;
@@ -1053,7 +1067,7 @@ class TiendaStandaloneApp {
       if(data.status==='approved'||data.status==='paid'||data.status==='completed'){
         history.replaceState(null,'',location.pathname);
         this.cart=[];this.saveCart();this.pendingRequestId=null;sessionStorage.removeItem('stayclean_pending_order_id');
-        this.showOrderConfirmationWithRemito(data.order_number, 'Pago aprobado. Podés consultar tu pedido desde Mi cuenta → Mis pedidos.');
+        this.showOrderConfirmationWithRemito(data.order_number, 'Pago aprobado. Podés consultar tu pedido desde Mi cuenta → Historial de compras.');
       } else {
         this.showNotice('Estado del pago: '+(data.mp_status||data.status||'pendiente')+'. Conservá este enlace para volver a consultar. No repitas el pago hasta verificar su estado.');
       }
@@ -1465,7 +1479,7 @@ class TiendaStandaloneApp {
           } catch (error) { console.warn('No se pudo consultar el total del pedido', error); }
         }
         this.showTransferDetails(savedOrder.order_number, total);
-      } else this.showOrderConfirmationWithRemito(savedOrder.order_number, `Pedido ${savedOrder.order_number} registrado. También podés descargar el remito desde Mi cuenta → Mis pedidos.`);
+      } else this.showOrderConfirmationWithRemito(savedOrder.order_number, `Pedido ${savedOrder.order_number} registrado. También podés descargar el remito desde Mi cuenta → Historial de compras.`);
     } catch (error) {
       console.error('Error registrando pedido en Supabase', error);
       this.showNotice('No se registró el pedido: ' + error.message + '. El carrito permanece intacto.');

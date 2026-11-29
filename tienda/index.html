@@ -99,6 +99,7 @@
 [data-cs-modal-close][hidden] { display:none !important; }
 @media print { .cs-modal-toolbar { display:none !important; } }
 </style>
+  <link rel="stylesheet" href="../erp/assets/store-viewport.css?v=1">
 </head>
 <body class="cs-store min-h-screen flex flex-col antialiased">
 
@@ -554,7 +555,7 @@
         <button type="button" data-account-action="reset" class="underline">Olvidé mi contraseña</button>
         <button type="button" data-account-action="login" class="underline">Volver a iniciar sesión</button>
         <button type="button" data-account-action="profile" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Mis datos</span><span class="block text-xs font-normal text-slate-600">Editá tu contacto y dirección de entrega</span></button>
-        <button type="button" data-account-action="orders" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Mis pedidos</span><span class="block text-xs font-normal text-slate-600">Consultá compras y comprobantes</span></button>
+        <button type="button" data-account-action="orders" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Historial de compras</span><span class="block text-xs font-normal text-slate-600">Consultá pedidos, remitos y facturas</span></button>
         <button type="button" data-account-action="logout" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Cerrar sesión</span></button>
       </div>
     </div>
@@ -577,43 +578,7 @@
   </dialog>
 
   <!-- Script de la Tienda Standalone -->
-  <script type="module" src="../erp/js/tienda_standalone.js?v=remito-brand-2"></script>
+  <script type="module" src="../erp/js/tienda_standalone.js?v=store-account-1"></script>
 <script src="../erp/js/modal-close.js?v=3"></script>
-<style>
-#productDetailModal:not(.hidden){display:flex!important;position:fixed!important;inset:0!important;height:100vh;height:100dvh;overflow:hidden!important;align-items:center;justify-content:center;box-sizing:border-box;padding:12px;padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom));overscroll-behavior:none;z-index:100}
-#productDetailModal #productDetailContent{flex:0 1 auto;min-height:0;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;animation:none!important}
-html.cs-product-open,html.cs-product-open body{overflow:hidden!important;overscroll-behavior:none}
-</style>
-<script>
-(() => {
- const modal=document.getElementById('productDetailModal');
- const panel=document.getElementById('productDetailContent');
- let saved=null,lastY=0;
- function sync(){
-  if(!modal.classList.contains('hidden')){
-   if(saved)return;
-   const b=document.body,h=document.documentElement;
-   saved={y:window.scrollY,body:b.style.cssText};
-   h.classList.add('cs-product-open');
-   Object.assign(b.style,{position:'fixed',top:'-'+saved.y+'px',left:'0',right:'0',width:'100%',overflow:'hidden'});
-  }else if(saved){
-   const old=saved;saved=null;
-   document.body.style.cssText=old.body;
-   document.documentElement.classList.remove('cs-product-open');
-   window.scrollTo(0,old.y);
-  }
- }
- document.addEventListener('touchstart',e=>{if(saved&&e.touches.length===1)lastY=e.touches[0].clientY;},{passive:true,capture:true});
- document.addEventListener('touchmove',e=>{
-  if(!saved||e.touches.length!==1)return;
-  const y=e.touches[0].clientY,delta=y-lastY;lastY=y;
-  if(!panel.contains(e.target)||panel.scrollHeight<=panel.clientHeight|| (delta>0&&panel.scrollTop<=0)||(delta<0&&panel.scrollTop+panel.clientHeight>=panel.scrollHeight-1)){
-   if(e.cancelable)e.preventDefault();
-  }
- },{passive:false,capture:true});
- new MutationObserver(sync).observe(modal,{attributes:true,attributeFilter:['class']});
- sync();
-})();
-</script>
 </body>
 </html>

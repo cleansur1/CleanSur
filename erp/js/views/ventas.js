@@ -9,8 +9,8 @@ import { statusColor } from './status_badge.js';
 import { db } from '../db.js';
 import { getAdminSession } from '../supabase_admin.js';
 import { Formatter } from '../models.js';
-import { PedidosView } from './pedidos.js?v=preparation-archive-1';
-import { salesDialog } from './sales_dialog.js';
+import { PedidosView } from './pedidos.js?v=store-account-1';
+import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
 let cartItems = [];
 let selectedCustomer = null;
@@ -37,7 +37,11 @@ export const VentasView = {
         const rows = await response.json();
         if (response.status === 401 || response.status === 403) throw Error('La sesión de CleanSur venció o perdió acceso. Volvé a ingresar al ERP.');
         if (!response.ok || !Array.isArray(rows)) throw Error('No se pudo cargar el historial.');
+        const preparing = new Set(db.getOrders().filter(order => !isCancelled(order.status)
+          && !order.converted_to_sale_number && String(order.status).toUpperCase() !== 'ENTREGADO')
+          .map(order => order.order_number));
         const cards = rows.map((row, index) => {
+          if (preparing.has(row.number)) return '';
           const editable = (row.channel === 'Tienda online' || String(row.number).startsWith('VT-PED-'))
             && !row.fiscal_reference && !['CANCELADO', 'ANULADA'].includes(row.status)
             && (!row.payment_status || row.payment_status === 'PENDIENTE');
@@ -51,7 +55,7 @@ export const VentasView = {
             </div>
           </article>`;
         }).join('');
-        container.innerHTML = '<section class="rounded-xl border border-slate-200 bg-white p-5"><h2 class="mb-2 font-bold">Historial de ventas y pedidos</h2>' +
+        container.innerHTML = '<section class="rounded-xl border border-slate-200 bg-white p-5"><h2 class="mb-2 font-bold">Historial de ventas y pedidos cerrados</h2>' +
           (cards || '<p>Todavía no hay ventas o pedidos registrados.</p>') + '</section>';
         bindArchive(container, 'sales');
         window.lucide?.createIcons();
@@ -127,8 +131,8 @@ export const VentasView = {
             <h1 class="text-2xl font-bold">Ventas</h1>
             <button type="button" data-new-sale class="rounded-lg bg-emerald-700 px-4 py-2 text-white">Nueva venta</button>
           </header>
+          <details data-order-preparation open class="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4"><summary class="cursor-pointer font-bold">Pedidos en preparación</summary><div class="mt-4" data-local-orders></div></details>
           <div data-sales-history><p>Cargando ventas y pedidos…</p></div>
-          <details data-order-preparation ${params.action === 'prepare' ? 'open' : ''} class="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4"><summary class="cursor-pointer font-bold">Pedidos en preparación</summary><div class="mt-4" data-local-orders></div></details>
           ${!window.app.centralReadOnly && sales.length ? '<details class="rounded-xl border border-slate-200 bg-white p-4"><summary class="cursor-pointer font-bold">Ventas anteriores de este dispositivo</summary><div class="mt-4" data-local-sales></div></details>' : ''}
         </section>`;
       container.querySelector('[data-new-sale]').onclick = () => window.app.navigate('ventas', { action: 'new' });

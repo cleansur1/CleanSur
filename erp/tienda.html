@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>CleanSur - Distribuidora Limpieza y Descartables | Catálogo & Pedidos Online</title>
   
   <!-- Meta para celular y PWA -->
@@ -73,6 +73,7 @@
     }
   </style>
   <link rel="stylesheet" href="assets/cleansur-brand.css?v=3">
+  <link rel="stylesheet" href="assets/store-viewport.css?v=1">
 </head>
 <body class="cs-store min-h-screen flex flex-col antialiased">
 
@@ -510,7 +511,55 @@
   </div>
 
   <!-- Script de la Tienda Standalone -->
-  <script type="module" src="js/tienda_standalone.js?v=remito-brand-2"></script>
+  <dialog id="customerAccountDialog" aria-labelledby="customerAccountTitle" class="m-auto w-[calc(100%-2rem)] max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-900/60">
+    <header class="flex items-center justify-between gap-4 bg-[#0E3A6B] px-6 py-5 text-white">
+      <div>
+        <span class="text-xs font-semibold text-[#8FD0F4]">CleanSur</span>
+        <h2 id="customerAccountTitle" class="text-xl font-bold">Iniciar sesión</h2>
+      </div>
+      <button type="button" data-account-action="close" aria-label="Cerrar" class="rounded-lg px-3 py-1 text-2xl hover:bg-white/10">×</button>
+    </header>
+    <div class="space-y-4 p-6">
+      <p id="customerAccountMessage" role="status" aria-live="polite" class="text-sm text-slate-700"></p>
+      <form id="customerAccountForm" class="space-y-4">
+        <label id="customerAccountEmailField" class="block text-sm font-semibold text-slate-700">
+          Correo electrónico
+          <input name="email" type="email" autocomplete="email" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2">
+        </label>
+        <label id="customerAccountPasswordField" class="block text-sm font-semibold text-slate-700">
+          <span id="customerAccountPasswordLabel">Contraseña</span>
+          <input name="password" type="password" autocomplete="current-password" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2">
+        </label>
+        <button type="submit" class="btn-stayclean w-full rounded-xl py-3 text-sm font-bold disabled:opacity-60">Ingresar</button>
+      </form>
+      <div class="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-[#0E3A6B]">
+        <button type="button" data-account-action="signup" class="underline">Registrarme</button>
+        <button type="button" data-account-action="reset" class="underline">Olvidé mi contraseña</button>
+        <button type="button" data-account-action="login" class="underline">Volver a iniciar sesión</button>
+        <button type="button" data-account-action="profile" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Mis datos</span><span class="block text-xs font-normal text-slate-600">Editá tu contacto y dirección de entrega</span></button>
+        <button type="button" data-account-action="orders" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Historial de compras</span><span class="block text-xs font-normal text-slate-600">Consultá pedidos, remitos y facturas</span></button>
+        <button type="button" data-account-action="logout" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Cerrar sesión</span></button>
+      </div>
+    </div>
+  </dialog>
+
+  <style>
+    @media print {
+      body > :not(#storeDialog) { display: none !important; }
+      #storeDialog[open] { position: static; width: 100%; max-width: none; max-height: none; overflow: visible; box-shadow: none; border: 0; }
+      #storeDialog::backdrop { display: none; }
+      #storeDialog button { display: none !important; }
+    }
+  </style>
+  <dialog id="storeDialog" aria-labelledby="storeDialogTitle" class="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-900/60">
+    <header class="flex items-center justify-between gap-4 bg-[#0E3A6B] px-6 py-5 text-white print:bg-white print:text-slate-900">
+      <div><span class="text-xs font-semibold text-[#8FD0F4]">CleanSur</span><h2 id="storeDialogTitle" class="text-xl font-bold"></h2></div>
+      <form method="dialog"><button aria-label="Cerrar" class="rounded-lg px-3 text-2xl hover:bg-white/10">×</button></form>
+    </header>
+    <div data-store-dialog-content class="space-y-4 p-6 text-sm text-slate-800"></div>
+  </dialog>
+
+  <script type="module" src="js/tienda_standalone.js?v=store-account-1"></script>
 <style>
 #productDetailModal:not(.hidden){display:flex!important;position:fixed!important;inset:0!important;height:100vh;height:100dvh;overflow:hidden!important;align-items:center;justify-content:center;box-sizing:border-box;padding:12px;padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom));overscroll-behavior:none;z-index:100}
 #productDetailModal #productDetailContent{flex:0 1 auto;min-height:0;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;animation:none!important}
