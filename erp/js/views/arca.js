@@ -19,8 +19,71 @@ async function call(path, { method = 'GET', body } = {}) {
   return payload;
 }
 
-const arca = (action, fields) => call('/functions/v1/cleansur-arca', { method: 'POST', body: { action, ...fields } });
+export const arca = (action, fields) => call('/functions/v1/cleansur-arca', { method: 'POST', body: { action, ...fields } });
 const number = (point, receipt) => String(point).padStart(5, '0') + '-' + String(receipt).padStart(8, '0');
+
+async function renderTransfers(container) {
+  const summary = container.querySelector('[data-transfer-summary]');
+  const list = container.querySelector('[data-transfer-list]');
+  const message = container.querySelector('[data-transfer-message]');
+  try {
+    const { orders } = await arca('transfer_list');
+    if (!container.isConnected) return;
+    summary.textContent = orders.length ? '' : 'No hay transferencias pendientes de acreditación o facturación.';
+    for (const order of orders) {
+      const row = document.createElement('form');
+      row.dataset.fiscalTransfer = '';
+      row.className = 'grid gap-2 rounded-lg border p-3';
+      const title = document.createElement('strong');
+      title.textContent = [order.number, order.customer, Formatter.money(Number(order.total))].join(' · ');
+      row.append(title);
+      const controls = document.createElement('div');
+      controls.className = 'flex flex-wrap items-end gap-2';
+      controls.innerHTML = order.accredited ? '<p>Transferencia acreditada.</p>' :
+        '<label class="text-sm">Referencia bancaria<input name="reference" required minlength="4" maxlength="100" class="block rounded border p-2"></label>' +
+        '<label class="text-sm">Importe acreditado<input name="amount" type="number" required min="0.01" step="0.01" class="block rounded border p-2"></label>';
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.className = 'rounded-lg bg-[#0E3A6B] px-3 py-2 font-semibold text-white';
+      button.textContent = order.accredited ? 'Reintentar / conciliar factura' : 'Confirmar acreditación';
+      button.hidden = order.accredited && !order.delivered;
+      if (button.hidden) {
+        const wait = document.createElement('p');
+        wait.textContent = 'La factura se solicitará al registrar la entrega.';
+        controls.append(wait);
+      }
+      controls.append(button);
+      row.append(controls);
+      row.onsubmit = async event => {
+        event.preventDefault();
+        if (button.disabled || button.hidden) return;
+        if (!order.accredited && !confirm('¿Verificaste el ingreso del dinero de ' + order.number +
+          ' en tu cuenta? Esto habilita la emisión real de una Factura C para Consumidor Final.')) return;
+        button.disabled = true;
+        message.textContent = '';
+        try {
+          await refreshAdminSession();
+          const fields = { orderId: order.id };
+          if (!order.accredited) Object.assign(fields, {
+            reference: row.elements.reference.value.trim(), amount: row.elements.amount.valueAsNumber
+          });
+          const result = await arca(order.accredited ? 'transfer_invoice' : 'transfer_confirm', fields);
+          const status = result.state === 'invoiced' ? 'Factura C autorizada por ARCA.' :
+            result.state === 'awaiting_delivery' ? 'Transferencia acreditada. La factura se solicitará al confirmar la entrega.' :
+              result.state === 'pending' ? 'Transferencia acreditada. Factura pendiente: ' + result.message :
+                'Este pedido sigue pendiente de acreditación.';
+          list.replaceChildren();
+          await renderTransfers(container);
+          message.textContent = status;
+          if (result.state === 'invoiced') container.querySelector('[data-fiscal-refresh]').click();
+        } catch (error) {
+          message.textContent = error.message;
+        } finally { button.disabled = false; }
+      };
+      list.append(row);
+    }
+  } catch (error) { summary.textContent = error.message; }
+}
 
 export const ArcaView = {
   async render(container) {
@@ -32,6 +95,13 @@ export const ArcaView = {
         </header>
         <p data-fiscal-status role="status">Consultando ARCA…</p>
         <p data-fiscal-error role="alert" class="text-red-700"></p>
+        <section class="space-y-3 rounded-lg border p-4">
+          <h2 class="font-semibold">Transferencias y facturas</h2>
+          <p class="text-sm">Confirmá la acreditación solo cuando el importe aparezca en tu cuenta. Usá la referencia de la operación bancaria.</p>
+          <p data-transfer-summary>Cargando transferencias…</p>
+          <p data-transfer-message role="status"></p>
+          <div data-transfer-list class="space-y-3"></div>
+        </section>
         <form data-fiscal-sale hidden class="space-y-3 rounded-lg border p-4">
           <h2 class="font-semibold">Primera Factura C autorizada para emitir</h2>
           <p data-fiscal-preview></p>
@@ -60,6 +130,7 @@ export const ArcaView = {
     const reconcile = find('[data-fiscal-reconcile]');
     try {
       await refreshAdminSession();
+      void renderTransfers(panel);
       const [connection, invoices] = await Promise.allSettled([
         arca('status'),
         call('/rest/v1/arca_invoices?select=sale_id,punto_vta,nro_cbte,nombre_cliente,importe_total,cae,cae_vto&estado=eq.AUTORIZADA&order=created_at.desc&limit=250')

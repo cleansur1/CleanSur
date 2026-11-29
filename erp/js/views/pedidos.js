@@ -1,3 +1,4 @@
+import { arca } from './arca.js?v=transfer-accreditation-1';
 // Módulo de Pedidos de Clientes para Limpieza Caviahue
 // Estados: Nuevo, Preparando, Listo, Entregado. Conversión directa a Venta Facturada.
 
@@ -181,6 +182,16 @@ window.pedidosModule = {
         sale = db.convertOrderToSale(orderId);
       }
       window.app.showNotification('Venta ' + sale.sale_number + ' registrada', 'success');
+      if (central && order.payment_method === 'Transferencia Bancaria') {
+        try {
+          const fiscal = await arca('transfer_invoice', { orderId });
+          if (fiscal.state === 'invoiced') window.app.showNotification('Factura C autorizada.', 'success');
+          else if (fiscal.state === 'pending') window.app.showNotification(
+            'Factura pendiente. Revisala en Facturación ARCA.', 'info');
+        } catch {
+          window.app.showNotification('Revisá la facturación de la transferencia en Facturación ARCA.', 'info');
+        }
+      }
       window.app.navigate('ventas');
     } catch (error) {
       await salesDialog('No se pudo convertir el pedido', error.message);

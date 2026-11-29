@@ -78,7 +78,7 @@ async function saveInvoice(pending: Pending, cae: string, expiration: string) {
   return data;
 }
 
-async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: boolean) {
+async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: boolean, confirmedTransfer = false) {
   if (!cfg.production) throw new ArcaError("El punto 00005 debe estar configurado en producción para esta operación.");
   const existing = await service.from("arca_invoices").select("*").eq("sale_id", saleId).maybeSingle();
   if (existing.error) throw new ArcaError("No se pudo consultar el historial fiscal.");
@@ -102,7 +102,7 @@ async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: bo
     return saveInvoice(pending, result.CodAutorizacion, result.FchVto);
   }
 
-  if (Deno.env.get("ARCA_FIRST_SALE_ID") !== saleId) throw new ArcaError("Esta venta todavía requiere autorización para emitir en ARCA.");
+  if (!confirmedTransfer && Deno.env.get("ARCA_FIRST_SALE_ID") !== saleId) throw new ArcaError("Esta venta todavía requiere autorización para emitir en ARCA.");
   const { data: sale, error } = await service.from("sales").select("status,total,customer_cuit_dni,arca_invoice_id")
     .eq("id", saleId).maybeSingle();
   if (error || !sale || sale.status !== "COMPLETADA" || sale.arca_invoice_id || !(Number(sale.total) > 0)) {
@@ -140,6 +140,63 @@ async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: bo
   throw new ArcaError("Resultado fiscal indeterminado. Usá Conciliar antes de volver a operar.");
 }
 
+async function transferOrders() {
+  const { data, error } = await service.from("orders").select(
+    "id,order_number,customer_name,total,payment_status,converted_to_sale_number,cleansur_transfer_accreditations(order_id)"
+  ).eq("payment_method", "Transferencia Bancaria").is("mercadopago_order_id", null)
+    .in("status", ["NUEVO", "PREPARANDO", "LISTO", "ENTREGADO"])
+    .order("created_at", { ascending: false }).limit(100);
+  if (error) throw new ArcaError("No se pudieron consultar las transferencias.");
+  const saleNumbers = data.map(order => order.converted_to_sale_number).filter(Boolean);
+  const sales = saleNumbers.length
+    ? await service.from("sales").select("sale_number,arca_invoice_id").in("sale_number", saleNumbers)
+    : { data: [], error: null };
+  if (sales.error) throw new ArcaError("No se pudo consultar la facturación de las transferencias.");
+  const invoiced = new Set(sales.data?.filter(sale => sale.arca_invoice_id).map(sale => sale.sale_number));
+  return data.filter(order => !invoiced.has(order.converted_to_sale_number)).map(order => ({
+    id: order.id, number: order.order_number, customer: order.customer_name, total: order.total,
+    accredited: order.cleansur_transfer_accreditations != null,
+    delivered: Boolean(order.converted_to_sale_number),
+  }));
+}
+
+async function invoiceTransfer(orderId: string) {
+  const [order, payment] = await Promise.all([
+    service.from("orders").select("status,payment_method,payment_status,total,converted_to_sale_number,stock_restored")
+      .eq("id", orderId).maybeSingle(),
+    service.from("cleansur_transfer_accreditations").select("amount").eq("order_id", orderId).maybeSingle(),
+  ]);
+  if (order.error || payment.error) throw new ArcaError("No se pudo verificar la acreditación.");
+  if (!payment.data) return { state: "unconfirmed" };
+  const o = order.data;
+  if (!o || o.payment_method !== "Transferencia Bancaria" || o.payment_status !== "PAGADO" ||
+    o.stock_restored === true || Number(o.total) !== Number(payment.data.amount)) {
+    throw new ArcaError("El pedido ya no coincide con la transferencia acreditada.");
+  }
+  if (!o.converted_to_sale_number) return { state: "awaiting_delivery" };
+  if (o.status !== "ENTREGADO") throw new ArcaError("El pedido requiere revisión.");
+  const { data: sale, error } = await service.from("sales")
+    .select("id,status,payment_method,payment_status,total,customer_cuit_dni,customer_id")
+    .eq("sale_number", o.converted_to_sale_number).maybeSingle();
+  if (error || !sale || sale.status !== "COMPLETADA" || sale.payment_method !== o.payment_method ||
+    sale.payment_status !== "PAGADO" || Number(sale.total) !== Number(o.total)) {
+    throw new ArcaError("La venta registrada no coincide con la transferencia acreditada.");
+  }
+  const pending = await service.from("arca_pending_invoices").select("sale_id").eq("sale_id", sale.id).maybeSingle();
+  if (pending.error) throw new ArcaError("No se pudo consultar si existe una solicitud fiscal.");
+  if (!pending.data) {
+    const customer = sale.customer_id ? await service.from("customers").select("cuit_dni")
+      .eq("id", sale.customer_id).maybeSingle() : { data: null, error: null };
+    if (customer.error) throw new ArcaError("No se pudo consultar la identificación fiscal del receptor.");
+    const documents = [sale.customer_cuit_dni, customer.data?.cuit_dni];
+    if (documents.some(doc => /^[0-9]{11}$/.test(String(doc ?? "").replace(/[^0-9]/g, "")))) {
+      throw new ArcaError("El receptor tiene CUIT. Revisá su condición fiscal antes de emitir.");
+    }
+  }
+  const invoice = await fiscalize(config(), sale.id, 5, Boolean(pending.data), true);
+  return { state: "invoiced", invoice };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return reply({ error: "Método no permitido." }, 405);
@@ -151,7 +208,29 @@ Deno.serve(async (req) => {
     const access = await service.from("staff_access").select("role").eq("user_id", data.user.id).eq("active", true).maybeSingle();
     if (access.error || access.data?.role !== "ADMIN") return reply({ error: "Acceso fiscal restringido." }, 403);
     const body = await req.json().catch(() => null);
-    if (!body || !["status", "issue", "reconcile"].includes(body.action)) return reply({ error: "Acción inválida." }, 400);
+    if (!body || !["status", "issue", "reconcile", "transfer_list", "transfer_confirm", "transfer_invoice"].includes(body.action)) return reply({ error: "Acción inválida." }, 400);
+    if (body.action === "transfer_list") return reply({ orders: await transferOrders() });
+    if (body.action === "transfer_confirm" || body.action === "transfer_invoice") {
+      if (typeof body.orderId !== "string" || !body.orderId || body.orderId.length > 150) {
+        return reply({ error: "Pedido inválido." }, 400);
+      }
+      if (body.action === "transfer_confirm") {
+        if (typeof body.reference !== "string" || typeof body.amount !== "number" || !Number.isFinite(body.amount)) {
+          return reply({ error: "Completá la referencia y el importe acreditado." }, 400);
+        }
+        const confirmed = await service.rpc("cleansur_confirm_transfer", {
+          p_order: body.orderId, p_reference: body.reference, p_amount: body.amount, p_actor: data.user.id,
+        });
+        if (confirmed.error) return reply({ error: confirmed.error.code === "23505"
+          ? "La referencia ya está acreditada en otro pedido." : confirmed.error.message }, 400);
+      }
+      try {
+        return reply(await invoiceTransfer(body.orderId));
+      } catch (failure) {
+        return reply({ state: "pending", message: failure instanceof ArcaError
+          ? failure.message : "No se pudo verificar la emisión fiscal." });
+      }
+    }
     const cfg = config();
     if (body.action === "status") {
       const ticket = await getTicket(cfg);

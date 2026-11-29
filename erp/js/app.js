@@ -7,7 +7,7 @@ import { db } from './db.js';
 import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } from './supabase_admin.js';
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
 import { DashboardView } from './views/dashboard.js?v=profit-sales-1';
-import { VentasView } from './views/ventas.js?v=store-account-1';
+import { VentasView } from './views/ventas.js?v=transfer-accreditation-1';
 import { ComprasView } from './views/compras.js?v=modal-close-4';
 import { ProductosView } from './views/productos.js?v=product-margin-1';
 import { StockView } from './views/stock.js?v=6.0';
@@ -25,7 +25,7 @@ import { ConfiguracionView } from './views/configuracion.js?v=6.0';
 import { UsuariosView } from './views/usuarios.js?v=6.1';
 import { OcrFacturasView } from './views/ocr_facturas.js?v=10.6';
 import { CajaView } from './views/caja.js?v=6.1';
-import { ArcaView } from './views/arca.js?v=arca-live-1';
+import { ArcaView } from './views/arca.js?v=transfer-accreditation-1';
 import { TiendaView } from './views/tienda.js?v=promo-stock-1';
 
 class App {
@@ -541,7 +541,7 @@ function bootCentralReadOnly() {
           const archiveControl = ['compras', 'ordenes_compra', 'ventas', 'pedidos'].includes(app.currentRoute) &&
             control.matches('#mainContent [data-archive-toggle], #mainContent [data-archive-id] [data-archive-action]');
           const fiscalControl = app.currentRoute === 'arca' &&
-            control.matches('#mainContent [data-fiscal-refresh], #mainContent [data-fiscal-reconcile], #mainContent form[data-fiscal-sale] button[type="submit"]');
+            control.matches('#mainContent [data-fiscal-refresh], #mainContent [data-fiscal-reconcile], #mainContent form[data-fiscal-sale] button[type="submit"], #mainContent form[data-fiscal-transfer] button[type="submit"]');
           const salesControl = ['ventas', 'pedidos'].includes(app.currentRoute) &&
             (control.matches('[data-new-sale], [data-retry-sales], [data-pos-add], #btnConfirmSale, [data-history-action]') ||
               handler.startsWith('window.pedidosModule.convertOrder(') || handler.startsWith('window.pedidosModule.cancelOrder(') || handler.startsWith('window.ventasModule.removeFromCart('));
@@ -550,7 +550,7 @@ function bootCentralReadOnly() {
           alert('Esta operación todavía no está habilitada en el ERP de CleanSur.');
         }
       }, true);
-      document.addEventListener('submit', e => { if ((app.currentRoute === 'arca' && e.target.matches('#mainContent form[data-fiscal-sale]')) || e.target.matches('dialog form[method=dialog]') || (app.currentRoute === 'clientes' && e.target.matches('[data-central-customer-list-form]')) || (app.currentRoute === 'productos' && e.target.matches('#productForm')) || (app.currentRoute === 'compras' && e.target.matches('#purchaseNewProductForm')) || (e.target.matches('#centralPurchaseDetailModal [data-aroma-editor] form') && app.currentRoute==='compras') || (e.target.closest('#adjustStockModal') && app.currentRoute==='stock') || (e.target.closest('#purchaseOrderDialog') && app.currentRoute==='ordenes_compra')) return; e.preventDefault(); e.stopImmediatePropagation(); }, true);
+      document.addEventListener('submit', e => { if ((app.currentRoute === 'arca' && e.target.matches('#mainContent form[data-fiscal-sale], #mainContent form[data-fiscal-transfer]')) || e.target.matches('dialog form[method=dialog]') || (app.currentRoute === 'clientes' && e.target.matches('[data-central-customer-list-form]')) || (app.currentRoute === 'productos' && e.target.matches('#productForm')) || (app.currentRoute === 'compras' && e.target.matches('#purchaseNewProductForm')) || (e.target.matches('#centralPurchaseDetailModal [data-aroma-editor] form') && app.currentRoute==='compras') || (e.target.closest('#adjustStockModal') && app.currentRoute==='stock') || (e.target.closest('#purchaseOrderDialog') && app.currentRoute==='ordenes_compra')) return; e.preventDefault(); e.stopImmediatePropagation(); }, true);
     } catch (err) {
       error.textContent = err.message || 'No se pudo iniciar la sesión';
       await signOutAdmin().catch(()=>{});
