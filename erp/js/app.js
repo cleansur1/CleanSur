@@ -516,15 +516,17 @@ function bootCentralReadOnly() {
             (control.matches('[data-purchase-order-control]') || control.closest('#purchaseOrderDialog'));
           const archiveControl = ['compras', 'ordenes_compra', 'ventas', 'pedidos'].includes(app.currentRoute) &&
             control.matches('#mainContent [data-archive-toggle], #mainContent [data-archive-id] [data-archive-action]');
+          const fiscalControl = app.currentRoute === 'arca' &&
+            control.matches('#mainContent [data-fiscal-refresh], #mainContent [data-fiscal-reconcile], #mainContent form[data-fiscal-sale] button[type="submit"]');
           const salesControl = ['ventas', 'pedidos'].includes(app.currentRoute) &&
             (control.matches('[data-new-sale], [data-retry-sales], [data-pos-add], #btnConfirmSale, [data-history-action]') ||
               handler.startsWith('window.pedidosModule.convertOrder(') || handler.startsWith('window.pedidosModule.cancelOrder(') || handler.startsWith('window.ventasModule.removeFromCart('));
-          if ((app.currentRoute === "caja" && control.matches("[data-cash-action]")) || archiveControl || salesControl || purchaseOrderControl || safeNavigation || (app.currentRoute === 'clientes' && control.matches('[data-customer-credit], [data-customer-withdrawal], [data-save-cost-list]')) || profileControl || storeControl || priceControl || stockControl || ocrReadControl || purchaseControl || (app.currentRoute === 'stock' && control.closest('#adjustStockModal'))) return;
+          if ((app.currentRoute === "caja" && control.matches("[data-cash-action]")) || fiscalControl || archiveControl || salesControl || purchaseOrderControl || safeNavigation || (app.currentRoute === 'clientes' && control.matches('[data-customer-credit], [data-customer-withdrawal], [data-save-cost-list]')) || profileControl || storeControl || priceControl || stockControl || ocrReadControl || purchaseControl || (app.currentRoute === 'stock' && control.closest('#adjustStockModal'))) return;
           e.preventDefault(); e.stopImmediatePropagation();
           alert('Esta operación todavía no está habilitada en el ERP de CleanSur.');
         }
       }, true);
-      document.addEventListener('submit', e => { if (e.target.matches('dialog form[method=dialog]') || (app.currentRoute === 'clientes' && e.target.matches('[data-central-customer-list-form]')) || (app.currentRoute === 'productos' && e.target.matches('#productForm')) || (app.currentRoute === 'compras' && e.target.matches('#purchaseNewProductForm')) || (e.target.matches('#centralPurchaseDetailModal [data-aroma-editor] form') && app.currentRoute==='compras') || (e.target.closest('#adjustStockModal') && app.currentRoute==='stock') || (e.target.closest('#purchaseOrderDialog') && app.currentRoute==='ordenes_compra')) return; e.preventDefault(); e.stopImmediatePropagation(); }, true);
+      document.addEventListener('submit', e => { if ((app.currentRoute === 'arca' && e.target.matches('#mainContent form[data-fiscal-sale]')) || e.target.matches('dialog form[method=dialog]') || (app.currentRoute === 'clientes' && e.target.matches('[data-central-customer-list-form]')) || (app.currentRoute === 'productos' && e.target.matches('#productForm')) || (app.currentRoute === 'compras' && e.target.matches('#purchaseNewProductForm')) || (e.target.matches('#centralPurchaseDetailModal [data-aroma-editor] form') && app.currentRoute==='compras') || (e.target.closest('#adjustStockModal') && app.currentRoute==='stock') || (e.target.closest('#purchaseOrderDialog') && app.currentRoute==='ordenes_compra')) return; e.preventDefault(); e.stopImmediatePropagation(); }, true);
     } catch (err) {
       error.textContent = err.message || 'No se pudo iniciar la sesión';
       await signOutAdmin().catch(()=>{});
