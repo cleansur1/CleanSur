@@ -17,6 +17,14 @@ async function refreshBundleAvailability() {
 const escapeProductText = value => String(value ?? '').replace(/[&<>"']/g, ch =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
+function productProfitability(product) {
+  const cost = Number(product.caviahue_cost) * Number(product.sale_to_base_factor || 1);
+  const price = Number(product.sale_price);
+  if (!(cost > 0)) return { cost, margin: null, markup: null, profit: null };
+  const profit = price - cost;
+  return { cost, profit, margin: price > 0 ? profit / price * 100 : null, markup: profit / cost * 100 };
+}
+
 export const ProductosView = {
   async render(container, params = {}) {
     try { await refreshBundleAvailability(); } catch (error) { console.warn('No se pudo actualizar disponibilidad de promociones', error); }
@@ -110,7 +118,8 @@ export const ProductosView = {
                   const shownStock = bundleStock(p);
                   const isLow = shownStock > 0 && shownStock <= (p.min_stock || 5);
                   const isOut = shownStock <= 0;
-                  const isLowMargin = p.margin_pct < (p.target_margin || 35);
+                  const { cost, margin, markup, profit } = productProfitability(p);
+                  const isLowMargin = margin !== null && margin < (p.target_margin || 35);
                   return `
                     <tr class="hover:bg-slate-50 transition" data-cat="${p.category_id}" data-low="${isLow}" data-out="${isOut}">
                       <td class="py-3 px-3 font-mono font-bold text-slate-700">${escapeProductText(p.sku)}</td>
@@ -123,13 +132,13 @@ export const ProductosView = {
                           ${cat ? cat.name : 'Varios'}
                         </span>
                       </td>
-                      <td class="py-3 px-3 text-right text-slate-600 font-medium">${Formatter.money(p.caviahue_cost)}</td>
+                      <td class="py-3 px-3 text-right text-slate-600 font-medium">${Formatter.money(cost)}</td>
                       <td class="py-3 px-3 text-right font-bold text-slate-900">${Formatter.money(p.sale_price)}</td>
-                      <td class="py-3 px-3 text-right font-bold ${isLowMargin ? 'text-amber-600' : 'text-emerald-700'}">
-                        ${Formatter.percent(p.margin_pct)}
+                      <td class="py-3 px-3 text-right font-bold ${margin === null ? 'text-slate-500' : isLowMargin ? 'text-amber-600' : 'text-emerald-700'}">
+                        ${margin === null ? (cost > 0 ? "Sin precio" : "Sin costo") : Formatter.percent(margin)}
                       </td>
-                      <td class="py-3 px-3 text-right text-slate-500">${Number(p.caviahue_cost)>0 ? Formatter.percent((Number(p.sale_price)-Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1))/(Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1))*100) : "Sin costo"}</td>
-                       <td class="py-3 px-3 text-right font-bold">${Number(p.caviahue_cost)>0 ? Formatter.money(Number(p.sale_price)-Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1)) : "Sin costo"}</td>
+                      <td class="py-3 px-3 text-right text-slate-500">${markup === null ? "Sin costo" : Formatter.percent(markup)}</td>
+                       <td class="py-3 px-3 text-right font-bold">${profit === null ? "Sin costo" : Formatter.money(profit)}</td>
                       <td class="py-3 px-3 text-center">
                         <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${isOut ? 'bg-rose-100 text-rose-800' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
                           ${shownStock} ${escapeProductText(p.sale_unit)}
@@ -463,14 +472,14 @@ export const ProductosView = {
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
             <div class="text-xs text-slate-500 font-medium">Costo Puesto Caviahue</div>
-            <div class="text-lg font-bold text-blue-900 mt-1">${Formatter.money(product.caviahue_cost)}</div>
+            <div class="text-lg font-bold text-blue-900 mt-1">${Formatter.money(productProfitability(product).cost)}</div>
             <div class="text-[11px] text-slate-400">Por ${escapeProductText(product.sale_unit)}</div>
           </div>
 
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
             <div class="text-xs text-slate-500 font-medium">Precio de Venta (PVP)</div>
             <div class="text-lg font-bold text-emerald-800 mt-1">${Formatter.money(product.sale_price)}</div>
-            <div class="text-[11px] text-emerald-600 font-semibold">Margen: ${Formatter.percent(product.margin_pct)}</div>
+            <div class="text-[11px] text-emerald-600 font-semibold">Margen: ${productProfitability(product).margin === null ? (productProfitability(product).cost > 0 ? "Sin precio" : "Sin costo") : Formatter.percent(productProfitability(product).margin)}</div>
           </div>
 
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -767,7 +776,8 @@ window.productosModule = {
     const products = db.getProducts();
     let csv = 'SKU;Nombre;Categoria;CostoCaviahue;PrecioVenta;MargenPct;MarkupPct;StockActual;Unidad\n';
     products.forEach(p => {
-      csv += `${p.sku};"${p.name}";${p.category_id};${p.caviahue_cost};${p.sale_price};${p.margin_pct};${p.markup_pct};${p.current_stock};${p.sale_unit}\n`;
+      const { cost, margin, markup } = productProfitability(p);
+      csv += `${p.sku};"${p.name}";${p.category_id};${cost};${p.sale_price};${margin ?? ''};${markup ?? ''};${p.current_stock};${p.sale_unit}\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
