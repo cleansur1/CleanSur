@@ -22,103 +22,124 @@ async function call(path, { method = 'GET', body } = {}) {
 export const arca = (action, fields) => call('/functions/v1/cleansur-arca', { method: 'POST', body: { action, ...fields } });
 const number = (point, receipt) => String(point).padStart(5, '0') + '-' + String(receipt).padStart(8, '0');
 
-async function renderTransfers(container) {
+const authorizedInvoices = () => call('/rest/v1/arca_invoices?select=sale_id,punto_vta,nro_cbte,nombre_cliente,importe_total,cae,cae_vto,created_at&estado=eq.AUTORIZADA&order=created_at.desc');
+const dateKey = value => String(value || '').slice(0, 10);
+
+async function renderTransfers(container, invoiceRequest = authorizedInvoices()) {
   const summary = container.querySelector('[data-transfer-summary]');
   const list = container.querySelector('[data-transfer-list]');
   const message = container.querySelector('[data-transfer-message]');
   try {
-    const { orders } = await arca('transfer_list');
-    const sales = await call('/rest/v1/sales?' + new URLSearchParams({select:'id,sale_number,date,customer_name,total,status,payment_status,items,arca_invoice_id',payment_method:'eq.Transferencia Bancaria',order:'date.desc'}));
-    const invoices = await call('/rest/v1/arca_invoices?select=sale_id,punto_vta,nro_cbte,cae,estado&estado=eq.AUTORIZADA');
-    list.replaceChildren();
+    const [{ orders }, sales, invoices] = await Promise.all([
+      arca('transfer_list'),
+      call('/rest/v1/sales?' + new URLSearchParams({select:'id,sale_number,date,customer_name,total,status,payment_status,items',payment_method:'eq.Transferencia Bancaria',order:'date.desc'})),
+      invoiceRequest
+    ]);
+    if (!container.isConnected) return;
+
+    const ordersBySale = new Map(orders.filter(order => order.saleNumber).map(order => [order.saleNumber, order]));
+    const invoicesBySale = new Map(invoices.filter(invoice => invoice.sale_id).map(invoice => [invoice.sale_id, invoice]));
+    const linkedOrders = new Set();
+    const linkedInvoices = new Set();
+    const entries = sales.map(sale => {
+      const order = ordersBySale.get(sale.sale_number);
+      const invoice = invoicesBySale.get(sale.id);
+      if (order) linkedOrders.add(order);
+      if (invoice) linkedInvoices.add(invoice);
+      return { sale, order, invoice };
+    });
+    for (const order of orders) if (!linkedOrders.has(order)) entries.push({ order });
+    for (const invoice of invoices) if (!linkedInvoices.has(invoice)) entries.push({ invoice });
+
+    const entryDate = ({ sale, order, invoice }) => sale?.date || order?.date || invoice?.created_at;
+    entries.sort((a, b) => dateKey(entryDate(b)).localeCompare(dateKey(entryDate(a))));
+
+    const selected = ['state', 'from', 'to'].map(key => list.querySelector('[data-transfer-filter="' + key + '"]')?.value || '');
     const ledger = document.createElement('div');
     ledger.className = 'space-y-2';
     const filter = document.createElement('select');
+    filter.dataset.transferFilter = 'state';
+    filter.setAttribute('aria-label', 'Estado');
     filter.className = 'rounded border p-2';
-    for (const [v,t] of [['','Todas las ventas'],['paid','Pendientes de facturar'],['pending','Pendientes de pago'],['invoiced','Facturadas'],['cancelled','Anuladas']]) filter.add(new Option(t,v));
-    const from = document.createElement('input'); from.type='date'; from.title='Desde'; from.className='rounded border p-2';
-    const to = document.createElement('input'); to.type='date'; to.title='Hasta'; to.className='rounded border p-2';
-    list.append(filter,from,to,ledger);
+    for (const [value, label] of [['','Todas las operaciones'],['paid','Pendientes de facturar'],['pending','Pendientes de pago'],['invoiced','Facturadas'],['cancelled','Anuladas']]) filter.add(new Option(label,value));
+    const from = document.createElement('input');
+    from.type = 'date'; from.setAttribute('aria-label','Desde'); from.dataset.transferFilter = 'from'; from.className = 'rounded border p-2';
+    const to = document.createElement('input');
+    to.type = 'date'; to.setAttribute('aria-label','Hasta'); to.dataset.transferFilter = 'to'; to.className = 'rounded border p-2';
+    [filter, from, to].forEach((control, index) => { control.value = selected[index]; });
+    list.replaceChildren(filter, from, to, ledger);
+    summary.textContent = entries.length + ' operaciones';
+
     const draw = () => {
       ledger.replaceChildren();
-      for (const sale of sales) {
-        const invoice = invoices.find(i => i.sale_id === sale.id);
-        const state = invoice ? 'invoiced' : /ANUL|CANCEL/i.test(sale.status) ? 'cancelled' : sale.payment_status === 'PAGADO' ? 'paid' : 'pending';
+      for (const { sale, order, invoice } of entries) {
+        const state = invoice ? 'invoiced' : /ANUL|CANCEL/i.test(sale?.status) ? 'cancelled' :
+          order?.accredited || sale?.payment_status === 'PAGADO' ? 'paid' : 'pending';
         if (filter.value && filter.value !== state) continue;
-        const day=String(sale.date||'').slice(0,10);
-        if ((from.value && day<from.value)||(to.value && day>to.value)) continue;
-        const row = document.createElement('div');
+        const day = dateKey(entryDate({ sale, order, invoice }));
+        if ((from.value && day < from.value) || (to.value && day > to.value)) continue;
+        const row = document.createElement('form');
+        row.dataset.fiscalTransfer = '';
         row.className = 'rounded-lg border p-3 space-y-2';
         const title = document.createElement('strong');
-        title.textContent = [sale.sale_number,sale.date,sale.customer_name,Formatter.money(Number(sale.total))].join(' · ');
+        title.textContent = [sale?.sale_number, order?.number, day, sale?.customer_name || order?.customer || invoice?.nombre_cliente,
+          Formatter.money(Number(sale?.total ?? order?.total ?? invoice?.importe_total))].filter(Boolean).join(' · ');
         const status = document.createElement('p');
         status.className = state === 'invoiced' ? 'text-green-700 font-semibold' : state === 'cancelled' ? 'text-red-700' : 'text-amber-700';
-        status.textContent = invoice ? 'Facturada · Factura C '+number(invoice.punto_vta,invoice.nro_cbte)+' · CAE '+invoice.cae : ({paid:'Pendiente de facturar',pending:'Pendiente de pago',cancelled:'Anulada'})[state];
-        const details = document.createElement('details');
-        const label = document.createElement('summary'); label.textContent = 'Ver detalle'; details.append(label);
-        for (const item of Array.isArray(sale.items) ? sale.items : []) {
-          const line = document.createElement('p'); line.textContent = (item.product_name || item.name || item.sku || '')+' × '+(item.quantity || 0); details.append(line);
+        status.textContent = invoice
+          ? ['Facturada · Factura C ' + number(invoice.punto_vta, invoice.nro_cbte), 'CAE ' + invoice.cae,
+            invoice.cae_vto && 'Vencimiento ' + invoice.cae_vto].filter(Boolean).join(' · ')
+          : ({ paid: order?.accredited && !order.delivered ? 'Acreditada · Pendiente de entrega' : 'Pendiente de facturar', pending: 'Pendiente de pago', cancelled: 'Anulada' })[state];
+        row.append(title, status);
+
+        if (Array.isArray(sale?.items) && sale.items.length) {
+          const details = document.createElement('details');
+          const label = document.createElement('summary');
+          label.textContent = 'Ver detalle';
+          details.append(label);
+          for (const item of sale.items) {
+            const line = document.createElement('p');
+            line.textContent = (item.product_name || item.name || item.sku || '') + ' × ' + (item.quantity || 0);
+            details.append(line);
+          }
+          row.append(details);
         }
-        const actions=document.createElement('div'); actions.className='flex flex-wrap gap-2';
-        const action=(label,icon,fn)=>{const b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.className='rounded border p-2';const i=document.createElement('i');i.setAttribute('data-lucide',icon);b.append(i);b.onclick=fn;actions.append(b);};
-        action('Ver','eye',()=>{details.open=!details.open;});
-        row.append(title,status,actions,details); ledger.append(row);
+
+        if (order && state !== 'invoiced' && state !== 'cancelled' && (!order.accredited || order.delivered)) {
+          const button = document.createElement('button');
+          button.type = 'submit';
+          button.className = 'rounded-lg bg-[#0E3A6B] px-3 py-2 font-semibold text-white';
+          button.textContent = order.accredited ? 'Reintentar / conciliar factura' : 'Confirmar acreditación';
+          row.append(button);
+          row.onsubmit = async event => {
+            event.preventDefault();
+            if (button.disabled || button.hidden) return;
+            if (!order.accredited && !confirm('¿Confirmás que se acreditó el total de ' + Formatter.money(Number(order.total)) +
+              ' para el pedido ' + order.number + '? Esto habilita la emisión de la Factura C.')) return;
+            button.disabled = true;
+            message.textContent = '';
+            try {
+              await refreshAdminSession();
+              const fields = { orderId: order.id };
+              const result = await arca(order.accredited ? 'transfer_invoice' : 'transfer_confirm', fields);
+              const status = result.state === 'invoiced' ? 'Factura C autorizada por ARCA.' :
+                result.state === 'awaiting_delivery' ? 'Transferencia acreditada. La factura se solicitará al confirmar la entrega.' :
+                  result.state === 'pending' ? 'Transferencia acreditada. Factura pendiente: ' + result.message :
+                    'Este pedido sigue pendiente de acreditación.';
+              await renderTransfers(container);
+              message.textContent = status;
+    
+            } catch (error) {
+              message.textContent = error.message;
+            } finally { button.disabled = false; }
+          };
+        }
+        ledger.append(row);
       }
+      if (!ledger.childElementCount) ledger.textContent = 'No hay operaciones para estos filtros.';
     };
-    filter.onchange = from.onchange = to.onchange = ()=>{draw();window.lucide?.createIcons();}; draw(); window.lucide?.createIcons();
-    if (!container.isConnected) return;
-    summary.textContent = sales.length + ' ventas por transferencia · ' + orders.length + ' pedidos pendientes de gestión.';
-    for (const order of orders) {
-      const row = document.createElement('form');
-      row.dataset.fiscalTransfer = '';
-      row.className = 'grid gap-2 rounded-lg border p-3';
-      const title = document.createElement('strong');
-      title.textContent = [order.number, order.customer, Formatter.money(Number(order.total))].join(' · ');
-      row.append(title);
-      const controls = document.createElement('div');
-      controls.className = 'flex flex-wrap items-end gap-2';
-      if (order.accredited) {
-        const paid = document.createElement('p');
-        paid.textContent = 'Transferencia acreditada.';
-        controls.append(paid);
-      }
-      const button = document.createElement('button');
-      button.type = 'submit';
-      button.className = 'rounded-lg bg-[#0E3A6B] px-3 py-2 font-semibold text-white';
-      button.textContent = order.accredited ? 'Reintentar / conciliar factura' : 'Confirmar acreditación';
-      button.hidden = order.accredited && !order.delivered;
-      if (button.hidden) {
-        const wait = document.createElement('p');
-        wait.textContent = 'La factura se solicitará al registrar la entrega.';
-        controls.append(wait);
-      }
-      controls.append(button);
-      row.append(controls);
-      row.onsubmit = async event => {
-        event.preventDefault();
-        if (button.disabled || button.hidden) return;
-        if (!order.accredited && !confirm('¿Confirmás que se acreditó el total de ' + Formatter.money(Number(order.total)) +
-          ' para el pedido ' + order.number + '? Esto habilita la emisión de la Factura C.')) return;
-        button.disabled = true;
-        message.textContent = '';
-        try {
-          await refreshAdminSession();
-          const fields = { orderId: order.id };
-          const result = await arca(order.accredited ? 'transfer_invoice' : 'transfer_confirm', fields);
-          const status = result.state === 'invoiced' ? 'Factura C autorizada por ARCA.' :
-            result.state === 'awaiting_delivery' ? 'Transferencia acreditada. La factura se solicitará al confirmar la entrega.' :
-              result.state === 'pending' ? 'Transferencia acreditada. Factura pendiente: ' + result.message :
-                'Este pedido sigue pendiente de acreditación.';
-          list.replaceChildren();
-          await renderTransfers(container);
-          message.textContent = status;
-          if (result.state === 'invoiced') container.querySelector('[data-fiscal-refresh]').click();
-        } catch (error) {
-          message.textContent = error.message;
-        } finally { button.disabled = false; }
-      };
-      list.append(row);
-    }
+    filter.onchange = from.onchange = to.onchange = draw;
+    draw();
   } catch (error) { summary.textContent = error.message; }
 }
 
@@ -133,7 +154,7 @@ export const ArcaView = {
         <p data-fiscal-status role="status">Consultando ARCA…</p>
         <p data-fiscal-error role="alert" class="text-red-700"></p>
         <section class="space-y-3 rounded-lg border p-4">
-          <h2 class="font-semibold">Transferencias y facturas</h2>
+          <h2 class="font-semibold">Operaciones y comprobantes</h2>
           <p class="text-sm">Confirmá la acreditación solo cuando el total del pedido figure en tu cuenta.</p>
           <p data-transfer-summary>Cargando transferencias…</p>
           <p data-transfer-message role="status"></p>
@@ -149,14 +170,6 @@ export const ArcaView = {
           <button type="submit" class="rounded-lg bg-emerald-700 px-3 py-2 text-white">Solicitar CAE</button>
         </form>
         <button type="button" data-fiscal-reconcile hidden class="rounded-lg border px-3 py-2">Conciliar solicitud pendiente</button>
-        <div class="overflow-x-auto">
-          <h2 class="mb-2 font-semibold">Comprobantes autorizados</h2>
-          <p data-fiscal-empty></p>
-          <table data-fiscal-history hidden class="w-full text-left text-sm">
-            <thead><tr><th>Factura C</th><th>Receptor</th><th>Total</th><th>CAE</th><th>Vencimiento CAE</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
       </section>`;
     const panel = container.firstElementChild;
     const find = (selector) => panel.querySelector(selector);
@@ -167,26 +180,10 @@ export const ArcaView = {
     const reconcile = find('[data-fiscal-reconcile]');
     try {
       await refreshAdminSession();
-      void renderTransfers(panel);
-      const [connection, invoices] = await Promise.allSettled([
-        arca('status'),
-        call('/rest/v1/arca_invoices?select=sale_id,punto_vta,nro_cbte,nombre_cliente,importe_total,cae,cae_vto&estado=eq.AUTORIZADA&order=created_at.desc&limit=250')
-      ]);
+      const invoiceRequest = authorizedInvoices();
+      void renderTransfers(panel, invoiceRequest);
+      const [connection, invoices] = await Promise.allSettled([arca('status'), invoiceRequest]);
       if (!panel.isConnected) return;
-      if (invoices.status === 'fulfilled') {
-        const history = find('[data-fiscal-history]');
-        history.hidden = !invoices.value.length;
-        if (history.hidden) find('[data-fiscal-empty]').textContent = 'Todavía no hay comprobantes autorizados en el ERP.';
-        for (const invoice of invoices.value) {
-          const row = history.tBodies[0].insertRow();
-          for (const value of [number(invoice.punto_vta, invoice.nro_cbte), invoice.nombre_cliente,
-            Formatter.money(Number(invoice.importe_total)), invoice.cae, invoice.cae_vto]) {
-            row.insertCell().textContent = value ?? '';
-          }
-        }
-      } else {
-        find('[data-fiscal-empty]').textContent = 'No se pudo cargar el historial fiscal.';
-      }
       if (connection.status === 'rejected') throw connection.reason;
       const { production, point, last, vat, authorizedSale, pendingSale } = connection.value;
       status.textContent = 'WSAA y WSFEv1 operativos en ' + (production ? 'producción' : 'homologación') +

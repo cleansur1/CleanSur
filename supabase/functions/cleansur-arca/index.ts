@@ -142,7 +142,7 @@ async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: bo
 
 async function transferOrders() {
   const { data, error } = await service.from("orders").select(
-    "id,order_number,customer_name,total,payment_status,converted_to_sale_number,cleansur_transfer_accreditations(order_id)"
+    "id,order_number,customer_name,total,payment_status,created_at,converted_to_sale_number,cleansur_transfer_accreditations(order_id)"
   ).eq("payment_method", "Transferencia Bancaria").is("mercadopago_order_id", null)
     .in("status", ["NUEVO", "PREPARANDO", "LISTO", "ENTREGADO"])
     .order("created_at", { ascending: false }).limit(100);
@@ -155,6 +155,8 @@ async function transferOrders() {
   const invoiced = new Set(sales.data?.filter(sale => sale.arca_invoice_id).map(sale => sale.sale_number));
   return data.filter(order => !invoiced.has(order.converted_to_sale_number)).map(order => ({
     id: order.id, number: order.order_number, customer: order.customer_name, total: order.total,
+    saleNumber: order.converted_to_sale_number,
+    date: order.created_at,
     accredited: order.cleansur_transfer_accreditations != null,
     delivered: Boolean(order.converted_to_sale_number),
   }));
