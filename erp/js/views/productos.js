@@ -97,7 +97,8 @@ export const ProductosView = {
                   <th class="py-3 px-3 text-right">Costo Caviahue</th>
                   <th class="py-3 px-3 text-right">Precio Venta</th>
                   <th class="py-3 px-3 text-right">Margen %</th>
-                  <th class="py-3 px-3 text-right">Markup %</th>
+                  <th class="py-3 px-3 text-right">Rentabilidad sobre costo %</th>
+                   <th class="py-3 px-3 text-right">Ganancia unitaria</th>
                   <th class="py-3 px-3 text-center">Stock Actual</th>
                   <th class="py-3 px-3">Ubicación</th>
                   <th class="py-3 px-3 text-center">Acciones</th>
@@ -127,7 +128,8 @@ export const ProductosView = {
                       <td class="py-3 px-3 text-right font-bold ${isLowMargin ? 'text-amber-600' : 'text-emerald-700'}">
                         ${Formatter.percent(p.margin_pct)}
                       </td>
-                      <td class="py-3 px-3 text-right text-slate-500">${Formatter.percent(p.markup_pct)}</td>
+                      <td class="py-3 px-3 text-right text-slate-500">${Number(p.caviahue_cost)>0 ? Formatter.percent((Number(p.sale_price)-Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1))/(Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1))*100) : "Sin costo"}</td>
+                       <td class="py-3 px-3 text-right font-bold">${Number(p.caviahue_cost)>0 ? Formatter.money(Number(p.sale_price)-Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1)) : "Sin costo"}</td>
                       <td class="py-3 px-3 text-center">
                         <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${isOut ? 'bg-rose-100 text-rose-800' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
                           ${shownStock} ${escapeProductText(p.sale_unit)}
