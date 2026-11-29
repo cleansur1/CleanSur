@@ -45,6 +45,9 @@ export const DashboardView = {
       });
     }
 
+    const eligible = products.filter(p => p.active !== false && Number(p.caviahue_cost)>0 && Number(p.sale_price)>0);
+    const averageMarkup = eligible.length ? eligible.reduce((sum,p)=>{const cost=Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1);return sum+(Number(p.sale_price)-cost)/cost*100;},0)/eligible.length : null;
+    const missingCosts = products.filter(p=>p.active!==false && !(Number(p.caviahue_cost)>0));
     container.innerHTML = `
       <style>
         @media (max-width: 767px) {
@@ -151,7 +154,7 @@ export const DashboardView = {
           <!-- Resultado Estimado -->
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
             <div class="flex items-center justify-between text-slate-500 mb-1">
-              <span class="text-xs font-medium uppercase tracking-wider">Resultado Neto Est.</span>
+              <span class="text-xs font-medium uppercase tracking-wider">Ganancia neta estimada</span>
               <div class="w-8 h-8 rounded-lg ${metrics.estimatedResult >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'} flex items-center justify-center">
                 <i data-lucide="badge-dollar-sign" class="w-4 h-4"></i>
               </div>
@@ -159,9 +162,14 @@ export const DashboardView = {
             <div class="text-xl font-bold ${metrics.estimatedResult >= 0 ? 'text-emerald-700' : 'text-rose-700'}">
               ${Formatter.money(metrics.estimatedResult)}
             </div>
-            <div class="text-[11px] text-slate-500 mt-1">Margen Bruto - Gastos</div>
+            <div class="text-[11px] text-slate-500 mt-1">Ganancia bruta menos gastos registrados</div>
           </div>
 
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-xs font-medium uppercase text-slate-500">Rentabilidad promedio sobre costo</div>
+            <div class="text-xl font-bold text-emerald-700">${averageMarkup===null?'Sin datos':Formatter.percent(averageMarkup)}</div>
+            <div class="text-[11px] text-slate-500">${eligible.length} productos evaluados · ${missingCosts.length} sin costo válido</div>
+          </div>
           <!-- Stock Valorizado -->
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
             <div class="flex items-center justify-between text-slate-500 mb-1">
