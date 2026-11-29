@@ -1,3 +1,4 @@
+import { bindPasswordVisibility } from './password-visibility.js?v=1';
 import { lockStoreOverlays } from './store-viewport.js?v=1';
 import { downloadOrderRemito } from './order_remito.js?v=2';
 import { publicPresentations } from './presentations.js?v=1';
@@ -223,6 +224,10 @@ class TiendaStandaloneApp {
     if (!dialog) return;
     this.accountDialog = dialog;
     this.accountForm = dialog.querySelector('form');
+    this.hideAccountPassword = bindPasswordVisibility(
+      this.accountForm.elements.password,
+      document.getElementById('customerAccountTogglePassword')
+    );
     this.accountMessage = document.getElementById('customerAccountMessage');
 
     dialog.addEventListener('click', async event => {
@@ -253,6 +258,7 @@ class TiendaStandaloneApp {
     dialog.addEventListener('close', () => {
       if (!dialog.open) {
         this.accountForm.reset();
+        this.hideAccountPassword();
         this.recoveryToken = null;
       }
     });
@@ -289,6 +295,7 @@ class TiendaStandaloneApp {
     const { email, password } = form.elements;
     this.accountMode = mode;
     password.value = '';
+    this.hideAccountPassword();
     email.required = mode === 'login' || mode === 'signup' || mode === 'reset';
     email.disabled = !email.required;
     password.required = mode === 'login' || mode === 'signup' || mode === 'newPassword';
