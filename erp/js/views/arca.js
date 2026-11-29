@@ -24,6 +24,8 @@ const number = (point, receipt) => String(point).padStart(5, '0') + '-' + String
 
 const authorizedInvoices = () => call('/rest/v1/arca_invoices?select=sale_id,punto_vta,nro_cbte,nombre_cliente,importe_total,cae,cae_vto,created_at&estado=eq.AUTORIZADA&order=created_at.desc');
 const dateKey = value => String(value || '').slice(0, 10);
+const orderNumberKey = (value, pattern) =>
+  String(value || '').trim().match(pattern)?.[1].replace(/^0+(?=\d)/, '');
 
 async function renderTransfers(container, invoiceRequest = authorizedInvoices()) {
   const summary = container.querySelector('[data-transfer-summary]');
@@ -38,11 +40,18 @@ async function renderTransfers(container, invoiceRequest = authorizedInvoices())
     if (!container.isConnected) return;
 
     const ordersBySale = new Map(orders.filter(order => order.saleNumber).map(order => [order.saleNumber, order]));
+    const ordersByNumber = new Map();
+    for (const order of orders.filter(order => !order.saleNumber)) {
+      const key = orderNumberKey(order.number, /^PED-(\d+)$/i);
+      if (key) ordersByNumber.set(key, ordersByNumber.has(key) ? null : order);
+    }
     const invoicesBySale = new Map(invoices.filter(invoice => invoice.sale_id).map(invoice => [invoice.sale_id, invoice]));
     const linkedOrders = new Set();
     const linkedInvoices = new Set();
     const entries = sales.map(sale => {
-      const order = ordersBySale.get(sale.sale_number);
+      const key = orderNumberKey(sale.sale_number, /^VT-PED-(\d+)$/i);
+      const candidate = ordersBySale.get(sale.sale_number) || ordersByNumber.get(key);
+      const order = linkedOrders.has(candidate) ? undefined : candidate;
       const invoice = invoicesBySale.get(sale.id);
       if (order) linkedOrders.add(order);
       if (invoice) linkedInvoices.add(invoice);
@@ -82,7 +91,7 @@ async function renderTransfers(container, invoiceRequest = authorizedInvoices())
         row.dataset.fiscalTransfer = '';
         row.className = 'rounded-lg border p-3 space-y-2';
         const title = document.createElement('strong');
-        title.textContent = [sale?.sale_number, order?.number, day, sale?.customer_name || order?.customer || invoice?.nombre_cliente,
+        title.textContent = [sale?.sale_number || order?.number, day, sale?.customer_name || order?.customer || invoice?.nombre_cliente,
           Formatter.money(Number(sale?.total ?? order?.total ?? invoice?.importe_total))].filter(Boolean).join(' · ');
         const status = document.createElement('p');
         status.className = state === 'invoiced' ? 'text-green-700 font-semibold' : state === 'cancelled' ? 'text-red-700' : 'text-amber-700';
