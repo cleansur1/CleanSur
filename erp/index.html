@@ -80,8 +80,18 @@
   <link rel="stylesheet" href="assets/cleansur-brand.css?v=3">
 <script>if(new URLSearchParams(location.search).get('central')!=='1') location.replace(location.pathname+'?central=1');</script>
 <style>
-.cs-modal-scroll { max-height:calc(100vh - 2rem); max-height:calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y:auto; overscroll-behavior:contain; }
-.cs-modal-toolbar { position:sticky; top:0; z-index:20; display:flex; justify-content:flex-end; padding:4px 8px; background:#fff; }
+.cs-modal-scroll:not(dialog), dialog.cs-modal-scroll[open], .cs-purchase-detail-panel {
+  display:flex; flex-direction:column; min-height:0; max-height:calc(100vh - 2rem);
+  max-height:calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow:hidden !important;
+}
+.cs-modal-body { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.cs-modal-toolbar { flex:none; z-index:1; display:flex; justify-content:flex-end; padding:4px 8px; background:#fff; }
+.cs-purchase-detail-panel > header { align-items:center; justify-content:space-between; gap:12px; }
+#centralPurchaseDetailModal {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
 .cs-modal-close { display:grid; place-items:center; min-width:44px; min-height:44px; border:1px solid #cbd5e1; border-radius:10px; background:white; color:#0e3a6b; font-size:26px; line-height:1; cursor:pointer; }
 [data-cs-modal-close][hidden] { display:none !important; }
 @media print { .cs-modal-toolbar { display:none !important; } }
@@ -438,7 +448,7 @@
     });
   </script>
   <!-- Script Principal de la Aplicación -->
-  <script type="module" src="js/app.js?v=store-account-1"></script>
-<script src="js/modal-close.js?v=3"></script>
+  <script type="module" src="js/app.js?v=modal-close-4"></script>
+<script src="js/modal-close.js?v=4"></script>
 </body>
 </html>

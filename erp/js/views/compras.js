@@ -1613,14 +1613,15 @@ export const ComprasView = {
       return `<div class="text-xs text-slate-600">${escapeHtml(detail || 'Aromas sin identificar')}</div>
         ${['RECIBIDA', 'CONFIRMADA'].includes(p.status) ? `<button type="button" data-edit-aromas="${index}" class="font-semibold text-blue-700">Editar aromas</button>` : ''}`;
     };
-    modal.innerHTML=`<div class="bg-white rounded-xl shadow-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-auto">
-      <div class="flex justify-between items-center mb-4"><h2 class="font-bold text-xl">Comprobante ${esc(p.invoice_number)}</h2><button class="close-purchase-detail text-xl" aria-label="Cerrar">✕</button></div>
+    modal.innerHTML=`<div data-cs-modal-header role="dialog" aria-modal="true" aria-labelledby="centralPurchaseDetailTitle" class="cs-purchase-detail-panel bg-white rounded-xl shadow-xl max-w-3xl w-full">
+      <header class="cs-modal-toolbar border-b border-slate-200 px-4 py-2"><h2 id="centralPurchaseDetailTitle" class="font-bold text-lg">Comprobante ${esc(p.invoice_number)}</h2><button type="button" class="close-purchase-detail cs-modal-close" data-cs-modal-close aria-label="Cerrar comprobante">×</button></header>
+      <div class="cs-modal-body px-4 py-4">
       <p><b>Proveedor:</b> ${esc(p.supplier_name)} · <b>Fecha:</b> ${esc(p.date)} · <b>Estado:</b> ${esc(p.status)}</p>
       <p class="mt-2"><b>Total:</b> ${Formatter.money(p.total_final)}</p>
       <div class="overflow-x-auto mt-4"><table class="w-full text-xs"><thead><tr class="bg-slate-100"><th class="p-2 text-left">SKU</th><th class="p-2 text-left">Producto</th><th class="p-2 text-right">Unidades</th><th class="p-2 text-right">Importe</th></tr></thead>
       <tbody>${(p.items||[]).map((it,index)=>`<tr class="border-b"><td class="p-2">${esc(it.code||it.sku)}</td><td class="p-2">${esc(it.product_name||it.commercial_name||it.description)}${aromaCell(it,index)}</td><td class="p-2 text-right">${esc(it.quantity_base??it.quantity??'')}</td><td class="p-2 text-right">${Formatter.money(it.line_total??it.subtotal??0)}</td></tr>`).join('')}</tbody></table></div>
       <div data-aroma-editor></div>
-      <p class="text-xs text-slate-500 mt-4">Detalle registrado en Supabase. El archivo original solo puede visualizarse cuando esté adjuntado al comprobante.</p></div>`;
+      <p class="text-xs text-slate-500 mt-4">Detalle registrado en Supabase. El archivo original solo puede visualizarse cuando esté adjuntado al comprobante.</p></div></div>`;
     modal.querySelectorAll('[data-edit-aromas]').forEach(button => {
       button.onclick = () => this.editPurchaseAromas(p, Number(button.dataset.editAromas), modal.querySelector('[data-aroma-editor]'), button);
     });

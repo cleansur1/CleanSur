@@ -1,5 +1,5 @@
 (() => {
-  const overlays = 'dialog, [id$="modal" i].fixed, [id$="dialog" i].fixed';
+  const overlays = 'dialog, [id$="modal" i].fixed, [id$="dialog" i].fixed, [role="dialog"].fixed';
   const closeControls = 'button[aria-label^="Cerrar"], button[title="Cerrar"], button[onclick*="close" i], button[onclick*="classList.add(\'hidden\')"], button.close-purchase-detail, button[id$="Close"], button[data-close], button:has([data-lucide="x"])';
 
   function enhance(modal) {
@@ -8,6 +8,7 @@
     const panel = native ? modal : modal.firstElementChild;
     if (!panel) return;
 
+    if (panel.hasAttribute('data-cs-modal-header')) return;
     const toolbar = panel.querySelector(':scope > .cs-modal-toolbar');
     if (toolbar) return;
 
@@ -18,7 +19,7 @@
       button.querySelector('[data-lucide="x"], .lucide-x')) || controls[0];
     if (original) {
       original.dataset.csModalClose = '';
-      if (!original.textContent.trim()) original.textContent = '×';
+
     }
 
     const bar = document.createElement('div');
@@ -43,10 +44,14 @@
         if (modal.style.display) modal.style.display = 'none';
       }
     });
-    if (original && /^(?:×|✕|x)$/i.test(original.textContent.trim())) original.hidden = true;
+    if (original && (/^(?:×|✕|x)$/i.test(original.textContent.trim()) ||
+      original.querySelector('[data-lucide="x"], .lucide-x'))) original.hidden = true;
+    const body = document.createElement('div');
+    body.className = 'cs-modal-body';
+    body.append(...panel.childNodes);
     bar.append(close);
     panel.classList.add('cs-modal-scroll');
-    panel.prepend(bar);
+    panel.append(bar, body);
   }
 
   function scan() { document.querySelectorAll(overlays).forEach(enhance); }
