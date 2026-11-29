@@ -69,15 +69,44 @@
       #mainContent [id$="Modal"] { padding: .75rem; }
       #sidebar { width: min(18rem, 90vw); }
       #sidebar nav a { min-height: 44px; }
-      #btnMobileMenu { min-width: 44px; min-height: 44px; }
-      .cs-erp header.sticky { gap: .5rem; padding-inline: .5rem; }
-      .cs-erp header.sticky > div:first-child { min-width: 0; gap: .375rem; }
-      .cs-erp header.sticky > div:first-child > div { min-width: 0; }
-      .cs-erp header.sticky > div:last-child { margin-left: 0; gap: .375rem; flex-shrink: 0; }
-      .cs-erp header.sticky > div:last-child button { min-height: 44px; min-width: 44px; justify-content: center; }
     }
   </style>
   <link rel="stylesheet" href="assets/cleansur-brand.css?v=3">
+  <style>
+    #erpHeader [data-header-menu][hidden] { display: none; }
+    #erpHeader [data-header-menu] {
+      top: 100%; max-height: calc(100vh - 5rem); overflow-y: auto; overscroll-behavior: contain;
+      max-height: calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    }
+    @media (max-width: 1023px) {
+      .cs-erp { --erp-toolbar-height: 64px; --erp-safe-top: env(safe-area-inset-top, 0px); }
+      #erpShell { padding-top: calc(var(--erp-toolbar-height) + var(--erp-safe-top)); }
+      #erpHeader {
+        position: fixed; top: 0; left: 0; right: 0;
+        height: calc(var(--erp-toolbar-height) + var(--erp-safe-top));
+        padding-top: var(--erp-safe-top);
+        padding-left: max(8px, env(safe-area-inset-left));
+        padding-right: max(8px, env(safe-area-inset-right));
+        gap: 2px;
+      }
+      #erpHeader > div { flex: none; min-width: 0; gap: 2px; margin: 0; }
+      #erpHeader :is(button, [data-header-menu] a) { min-width: 44px; min-height: 44px; }
+      #erpHeader button { justify-content: center; }
+      #erpHeader #erpSearch { flex: none; padding-inline: 0; }
+      #erpHeader #erpSearch span, #erpHeader #erpSearch kbd { display: none; }
+      #erpHeader #erpProfileToggle { padding-left: 4px; gap: 4px; }
+      #erpHeader [data-header-menu] { max-width: calc(100vw - 24px); }
+      #sidebar {
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+      }
+    }
+    @media (max-width: 390px) {
+      #erpHeader [data-header-logo], #erpProfileToggle > svg { display: none; }
+      #erpHeader #erpProfileToggle { padding-left: 0; }
+    }
+  </style>
 <script>if(new URLSearchParams(location.search).get('central')!=='1') location.replace(location.pathname+'?central=1');</script>
 <style>
 .cs-modal-scroll:not(dialog), dialog.cs-modal-scroll[open], .cs-purchase-detail-panel {
@@ -327,10 +356,10 @@
   <!-- ======================================================== -->
   <!-- CONTENIDO PRINCIPAL Y HEADER SUPERIOR -->
   <!-- ======================================================== -->
-  <div class="flex-1 flex flex-col lg:pl-64 min-w-0">
+  <div id="erpShell" class="flex-1 flex flex-col lg:pl-64 min-w-0">
     
     <!-- Top Header Bar -->
-    <header class="h-16 bg-white border-b border-slate-200 px-4 md:px-8 flex items-center justify-between sticky top-0 z-30 shadow-xs">
+    <header id="erpHeader" class="h-16 bg-white border-b border-slate-200 px-4 md:px-8 flex items-center justify-between sticky top-0 z-30 shadow-xs">
       
       <!-- Lado Izquierdo: Botón Menú Móvil & Buscador Global -->
       <div class="flex items-center gap-3 flex-1 max-w-xl">
@@ -338,14 +367,14 @@
           <i data-lucide="menu" class="w-6 h-6"></i>
         </button>
 
-        <img src="assets/cleansur-isotipo.svg?v=3" alt="CleanSur" class="lg:hidden h-8 w-7 object-contain shrink-0">
+        <img data-header-logo src="assets/cleansur-isotipo.svg?v=3" alt="CleanSur" class="lg:hidden h-8 w-7 object-contain shrink-0">
 
         <!-- Buscador Global Trigger (Ctrl+K) -->
-        <div onclick="window.app.openGlobalSearch()" class="flex-1 flex items-center gap-2.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200/80 rounded-xl text-slate-400 text-xs cursor-pointer border border-transparent transition">
+        <button type="button" id="erpSearch" aria-label="Buscar en el ERP" onclick="window.app.openGlobalSearch()" class="flex-1 text-left flex items-center gap-2.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200/80 rounded-xl text-slate-400 text-xs cursor-pointer border border-transparent transition">
           <i data-lucide="search" class="w-4 h-4 text-slate-400"></i>
           <span class="flex-1 text-slate-500 truncate">Buscar productos, clientes, ventas...</span>
           <kbd class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-bold bg-white text-slate-500 rounded border border-slate-200 shadow-xs">Ctrl K</kbd>
-        </div>
+        </button>
       </div>
 
       <!-- Lado Derecho: Accesos Rápidos, Alertas y Perfil -->
@@ -363,13 +392,13 @@
           class="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-[#0E3A6B]">Activar push</button>
 
         <!-- Botón Accesos Rápidos "+ Nuevo" -->
-        <div class="relative group">
-          <button class="flex items-center gap-1.5 px-3 py-1.5 bg-[#0E3A6B] hover:bg-[#4EA1DD] text-white rounded-lg text-xs font-bold shadow-xs transition">
+        <div class="relative">
+          <button type="button" aria-label="Acción rápida" aria-controls="erpQuickMenu" aria-expanded="false" data-header-toggle class="flex items-center gap-1.5 px-3 py-1.5 bg-[#0E3A6B] hover:bg-[#4EA1DD] text-white rounded-lg text-xs font-bold shadow-xs transition">
             <i data-lucide="plus" class="w-4 h-4"></i>
             <span class="hidden sm:inline">Acción Rápida</span>
           </button>
           
-          <div class="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 hidden group-hover:block group-focus-within:block text-xs z-50 animate-fade-in">
+          <div id="erpQuickMenu" data-header-menu hidden class="absolute right-0 mt-1 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 text-xs z-50">
             <a href="#" onclick="window.app.navigate('ventas', { action: 'new' })" class="flex items-center gap-2.5 px-4 py-2 hover:bg-slate-50 text-slate-700 font-medium">
               <i data-lucide="shopping-cart" class="w-4 h-4 text-[#0E3A6B]"></i> + Nueva Venta
             </a>
@@ -395,15 +424,20 @@
         </div>
 
         <!-- Perfil Superior Derecho: Gestionar Perfiles y Cambiar Rol -->
-        <div onclick="window.app.navigate('usuarios')" class="flex items-center gap-2.5 pl-3 border-l border-slate-200 cursor-pointer hover:opacity-85 transition group" title="Gestionar Perfiles, Permisos y Cambiar Usuario">
-          <div id="headerUserAvatar" class="w-9 h-9 rounded-xl bg-[#0E3A6B] text-white flex items-center justify-center font-bold text-xs shadow-sm ring-2 ring-[#4EA1DD]/30 group-hover:bg-[#4EA1DD] transition">
+        <div class="relative">
+        <button type="button" id="erpProfileToggle" aria-label="Perfil de usuario" aria-controls="erpProfileMenu" aria-expanded="false" data-header-toggle class="flex items-center gap-2.5 pl-3 border-l border-slate-200 hover:opacity-85 transition group">
+          <span id="headerUserAvatar" class="w-9 h-9 rounded-xl bg-[#0E3A6B] text-white flex items-center justify-center font-bold text-xs shadow-sm ring-2 ring-[#4EA1DD]/30 group-hover:bg-[#4EA1DD] transition">
             SC
-          </div>
-          <div class="hidden md:block text-left text-xs leading-tight">
-            <div id="headerUserName" class="font-bold text-slate-800">Esteban Caviahue</div>
-            <div id="headerUserRole" class="text-[10px] text-[#0E3A6B] font-bold uppercase">ADMINISTRADOR</div>
-          </div>
+          </span>
+          <span class="hidden md:block text-left text-xs leading-tight">
+            <span id="headerUserName" class="block font-bold text-slate-800">Esteban Caviahue</span>
+            <span id="headerUserRole" class="block text-[10px] text-[#0E3A6B] font-bold uppercase">ADMINISTRADOR</span>
+          </span>
           <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 transition"></i>
+        </button>
+          <div id="erpProfileMenu" data-header-menu hidden class="absolute right-0 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-xl z-50">
+            <button type="button" onclick="window.app.navigate('usuarios')" class="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100">Gestionar perfiles</button>
+          </div>
         </div>
 
       </div>
@@ -448,7 +482,7 @@
     });
   </script>
   <!-- Script Principal de la Aplicación -->
-  <script type="module" src="js/app.js?v=profit-sales-1"></script>
+  <script type="module" src="js/app.js?v=mobile-header-2"></script>
 <script src="js/modal-close.js?v=4"></script>
 </body>
 </html>

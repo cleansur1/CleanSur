@@ -179,6 +179,29 @@ class App {
       });
     });
 
+    const header = document.getElementById('erpHeader');
+    const toggles = [...header.querySelectorAll('[data-header-toggle]')];
+    const setMenu = (toggle, open) => {
+      toggle.setAttribute('aria-expanded', String(open));
+      document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
+    };
+    header.addEventListener('click', event => {
+      const toggle = event.target.closest('[data-header-toggle]');
+      const open = toggle?.getAttribute('aria-expanded') === 'false';
+      toggles.forEach(button => setMenu(button, button === toggle && open));
+    });
+    document.addEventListener('click', event => {
+      if (!header.contains(event.target)) toggles.forEach(button => setMenu(button, false));
+    });
+    header.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const open = toggles.find(button => button.getAttribute('aria-expanded') === 'true');
+      if (open) {
+        setMenu(open, false);
+        open.focus();
+      }
+    });
+
     const menuBtn = document.getElementById('btnMobileMenu');
     const sidebar = document.getElementById('sidebar');
     if (menuBtn && sidebar) {
@@ -484,17 +507,17 @@ function bootCentralReadOnly() {
       startOrderAlerts();
       void setupOrderPush(app.showNotification.bind(app));
       void openLinkedOrder();
-      // Acceso central: sin zócalo de diagnóstico. Mantener cierre de sesión accesible.
+      // Mostrar el cierre de sesión dentro del menú de perfil.
       const exit = document.createElement('button');
       exit.type = 'button';
       exit.textContent = 'Cerrar sesión';
       exit.setAttribute('aria-label', 'Cerrar sesión de CleanSur');
-      exit.style.cssText = 'position:fixed;top:72px;right:16px;z-index:9000;background:white;color:#0e3a6b;border:1px solid #cbd5e1;border-radius:8px;padding:7px 12px;font:600 12px system-ui;box-shadow:0 2px 8px #0001';
+      exit.className = 'block w-full rounded-lg px-3 py-2 text-left font-semibold text-[#0E3A6B] hover:bg-slate-100';
       exit.onclick = async () => { await stopOrderPush().catch(() => {}); await signOutAdmin(); location.reload(); };
-      document.body.append(exit);
+      document.getElementById('erpProfileMenu').append(exit);
       // Bloqueo de controles de escritura: navegación permitida, formularios y acciones no.
       document.addEventListener('click', e => {
-        if (e.target.closest('dialog form[method=dialog], [data-cs-modal-close]') || e.target.closest('#central-access') || e.target === exit || e.target.closest('.nav-link, #btnMobileMenu, #btnCloseMobileMenu, #btnInstallPWA, #new-orders-alert, #order-push-settings')) return;
+        if (e.target.closest('dialog form[method=dialog], [data-cs-modal-close]') || e.target.closest('#central-access') || e.target === exit || e.target.closest('.nav-link, #btnMobileMenu, #btnCloseMobileMenu, #btnInstallPWA, #new-orders-alert, #order-push-settings, #erpSearch, #erpHeader [data-header-toggle]')) return;
         const control = e.target.closest('button, input[type=submit], a[onclick], [role=button]');
         if (control) {
           const handler = control.getAttribute('onclick') || '';
