@@ -36,13 +36,17 @@ async function renderTransfers(container) {
     const filter = document.createElement('select');
     filter.className = 'rounded border p-2';
     for (const [v,t] of [['','Todas las ventas'],['paid','Pendientes de facturar'],['pending','Pendientes de pago'],['invoiced','Facturadas'],['cancelled','Anuladas']]) filter.add(new Option(t,v));
-    list.append(filter,ledger);
+    const from = document.createElement('input'); from.type='date'; from.title='Desde'; from.className='rounded border p-2';
+    const to = document.createElement('input'); to.type='date'; to.title='Hasta'; to.className='rounded border p-2';
+    list.append(filter,from,to,ledger);
     const draw = () => {
       ledger.replaceChildren();
       for (const sale of sales) {
         const invoice = invoices.find(i => i.sale_id === sale.id);
         const state = invoice ? 'invoiced' : /ANUL|CANCEL/i.test(sale.status) ? 'cancelled' : sale.payment_status === 'PAGADO' ? 'paid' : 'pending';
         if (filter.value && filter.value !== state) continue;
+        const day=String(sale.date||'').slice(0,10);
+        if ((from.value && day<from.value)||(to.value && day>to.value)) continue;
         const row = document.createElement('div');
         row.className = 'rounded-lg border p-3 space-y-2';
         const title = document.createElement('strong');
@@ -58,7 +62,7 @@ async function renderTransfers(container) {
         row.append(title,status,details); ledger.append(row);
       }
     };
-    filter.onchange = draw; draw();
+    filter.onchange = from.onchange = to.onchange = draw; draw();
     if (!container.isConnected) return;
     summary.textContent = sales.length + ' ventas por transferencia · ' + orders.length + ' pedidos pendientes de gestión.';
     for (const order of orders) {
