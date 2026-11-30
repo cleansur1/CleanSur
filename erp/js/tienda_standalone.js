@@ -11,6 +11,10 @@ import { staycleanPublicCatalog, staycleanPublicCatalogAromas, staycleanAuthSign
 const escapeCatalogText = value => String(value ?? '').replace(/[&<>"']/g, ch =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
+const withoutBoxNotes = value => String(value ?? '')
+  .replace(/[ \t]*(?:\(\s*cajas?\b[^()]*\)|\[\s*cajas?\b[^\[\]]*\])/gi, '')
+  .trim();
+
 class TiendaStandaloneApp {
   constructor() {
     this.products = [];
@@ -685,7 +689,7 @@ class TiendaStandaloneApp {
               </h3>
 
               <p class="text-[11px] text-slate-500 truncate font-normal">
-                ${escapeCatalogText(p.presentation || 'Presentación profesional')}
+                ${escapeCatalogText(withoutBoxNotes(p.presentation) || 'Presentación profesional')}
               </p>
 
               <!-- Precio de venta -->
@@ -772,7 +776,7 @@ class TiendaStandaloneApp {
             </div>
 
             <h2 class="text-base font-bold text-slate-900">${escapeCatalogText(p.name)}</h2>
-            <p class="text-xs text-slate-500">${escapeCatalogText(p.description || p.presentation || 'Insumo de primera calidad para gastronomía y hotelería.')}</p>
+            <p class="text-xs text-slate-500">${escapeCatalogText(withoutBoxNotes(p.description) || withoutBoxNotes(p.presentation) || 'Insumo de primera calidad para gastronomía y hotelería.')}</p>
             
             <div class="pt-2 flex items-baseline gap-2">
               <span class="price-stayclean text-2xl font-black">${Formatter.money(price)}</span>
@@ -782,7 +786,7 @@ class TiendaStandaloneApp {
         </div>
 
         <p class="border-t border-slate-100 pt-4 text-xs text-slate-700">
-          <span class="font-bold">Presentación</span> · ${escapeCatalogText(p.presentation || p.sale_unit || 'Unidad')}
+          <span class="font-bold">Presentación</span> · ${escapeCatalogText(withoutBoxNotes(p.presentation) || p.sale_unit || 'Unidad')}
         </p>
 
         <div class="space-y-3 border-t border-slate-100 pt-4">
