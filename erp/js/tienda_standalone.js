@@ -6,7 +6,7 @@ import { publicPresentations } from './presentations.js?v=1';
 // StayClean - Distribuidora Limpieza y Descartables (voltra.com.ar inspired)
 import { db } from './db.js';
 import { Formatter } from './models.js';
-import { staycleanPublicCatalog, staycleanPublicCatalogAromas, staycleanAuthSignUp, staycleanAuthSignIn, staycleanAuthSignOut, staycleanAuthReset, staycleanAuthUpdatePassword, staycleanAuthToken, staycleanCustomerProfile, staycleanCustomerRpc, staycleanCustomerOrders, staycleanAuthenticatedOrder, STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from './supabase_public.js?v=account-1';
+import { staycleanPublicCatalogWithCategories, staycleanPublicCatalogAromas, staycleanAuthSignUp, staycleanAuthSignIn, staycleanAuthSignOut, staycleanAuthReset, staycleanAuthUpdatePassword, staycleanAuthToken, staycleanCustomerProfile, staycleanCustomerRpc, staycleanCustomerOrders, staycleanAuthenticatedOrder, STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from './supabase_public.js?v=catalog-categories-1';
 
 const escapeCatalogText = value => String(value ?? '').replace(/[&<>"']/g, ch =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -413,7 +413,7 @@ class TiendaStandaloneApp {
       if (document.hidden || refreshing) return;
       refreshing = true;
       try {
-        this.updateCatalogTotal(await staycleanPublicCatalog());
+        this.updateCatalogTotal(await staycleanPublicCatalogWithCategories());
       } catch (error) {
         console.error('No se pudo actualizar el total del catálogo', error);
       } finally {
@@ -427,7 +427,7 @@ class TiendaStandaloneApp {
   async loadProducts() {
     // Catálogo remoto: jamás mostrar stock local como si fuera compartido.
     try {
-      const [rows, forms] = await Promise.all([staycleanPublicCatalog(), publicPresentations()]);
+      const [rows, forms] = await Promise.all([staycleanPublicCatalogWithCategories(), publicPresentations()]);
       this.presentations = forms;
       this.updateCatalogTotal(rows);
       this.products = rows.map(p => ({
@@ -441,6 +441,17 @@ class TiendaStandaloneApp {
               forms.some(form => form.product_id === p.id) ? [] : [Number(p.sale_price)])),
         reference_price: Number(p.sale_price)
       }));
+      const categoryFilter = document.getElementById('filterCategory');
+      if (categoryFilter) {
+        const availableCategories = new Set(rows.map(p => p.category_id));
+        if (rows.some(p => p.sale_unit === 'combo')) availableCategories.add('promos');
+        for (const option of categoryFilter.options) {
+          if (option.value === 'all') continue;
+          option.hidden = !availableCategories.has(option.value);
+          option.disabled = option.hidden;
+        }
+        if (!availableCategories.has(categoryFilter.value)) categoryFilter.value = 'all';
+      }
       this.applyFilters();
       void this.loadAromaFilter();
     } catch (error) {
@@ -586,7 +597,8 @@ class TiendaStandaloneApp {
       if (price === 'over_30k' && p.sale_price <= 30000) return false;
 
       // 3. Categoría
-      if (cat !== 'all' && p.category_id !== cat) return false;
+      if (cat === 'promos' && p.sale_unit !== 'combo') return false;
+      if (cat !== 'all' && cat !== 'promos' && p.category_id !== cat) return false;
 
       // 4. Búsqueda por texto
       if (this.activeFilters.search) {
