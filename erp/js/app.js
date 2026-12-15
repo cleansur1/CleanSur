@@ -8,7 +8,7 @@ import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } f
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
 import { DashboardView } from './views/dashboard.js?v=profit-sales-1';
 import { VentasView } from './views/ventas.js?v=confirm-transfer-total-1';
-import { ComprasView } from './views/compras.js?v=modal-close-4';
+import { ComprasView } from './views/compras.js?v=invoice-dialogs-1';
 import { ProductosView } from './views/productos.js?v=product-margin-1';
 import { StockView } from './views/stock.js?v=6.0';
 import { PreciosView } from './views/precios.js?v=6.0';
@@ -23,7 +23,7 @@ import { ReportesView } from './views/reportes.js?v=6.0';
 import { AuditoriaView } from './views/auditoria.js?v=6.0';
 import { ConfiguracionView } from './views/configuracion.js?v=6.0';
 import { UsuariosView } from './views/usuarios.js?v=6.1';
-import { OcrFacturasView } from './views/ocr_facturas.js?v=10.6';
+import { OcrFacturasView } from './views/ocr_facturas.js?v=invoice-dialogs-1';
 import { CajaView } from './views/caja.js?v=6.1';
 import { ArcaView } from './views/arca.js?v=fiscal-dialogs-1';
 import { TiendaView } from './views/tienda.js?v=promo-stock-1';

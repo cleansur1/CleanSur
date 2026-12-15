@@ -7,6 +7,8 @@ import { getAdminSession, signInAdmin } from '../supabase_admin.js';
 import { db } from '../db.js?v=6.0';
 import { Formatter, PackagingEngine } from '../models.js?v=6.0';
 
+import { salesDialog } from './sales_dialog.js?v=store-account-1';
+
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
 
@@ -813,8 +815,11 @@ export const OcrFacturasView = {
     const linePattern = /^(200\d{4})[ \t]+(.{4,140}?)[ \t]+(\d{1,3})[ \t]+\$?[ \t]*([\d.]+,\d{2})[ \t]+\$?[ \t]*([\d.]+,\d{2})$/i;
     const rawOrder = /^(200\d{4})\s+\$\s*([\d.]+,\d{2})\s+\$\s*([\d.]+,\d{2})\s+(\d{1,3})\s+(CAJA\s+.+)$/i;
     const orderNumber = text.match(/(?:#\s*|\bPED(?:IDO)?\s*[-:#]?\s*)(\d{4,8})\b/i)?.[1] || '';
+    // PDF.js can emit the code, prices, quantity and wrapped description as separate text runs.
+    const completeRow = /^(200\d{4})\s+(\$\s*[\d.]+,\d{2})\s+(\$\s*[\d.]+,\d{2})\s+(\d{1,3})\s+(CAJA\s+[^$]+?\d+\s+UNID\s+X\s+\d+\s*L(?:TS?)?)(?=\s*(?:^200\d{4}\b|^TOTAL\b|$))/gim;
+    const rowText = text.replace(completeRow, row => row.replace(/\s+/g, ' ').trim());
     let unmatchedRows = 0;
-    for (const rawLine of text.split(/\r?\n/)) {
+    for (const rawLine of rowText.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!/^200\d{4}\b/.test(line)) continue;
       const match = line.match(linePattern);
@@ -906,7 +911,7 @@ export const OcrFacturasView = {
     if (!files?.length) return;
     this.ocrRequiresReview = true;
     const allowed = files.every(f => f.type === 'application/pdf' || f.type.startsWith('image/') || /\.(pdf|png|jpe?g|webp)$/i.test(f.name));
-    if (!allowed) { alert('Solo se admiten imágenes y PDF.'); return; }
+    if (!allowed) { await salesDialog('Formato de archivo', 'Solo se admiten imágenes y PDF.'); return; }
     this.uploadedFiles = files.slice();
     this.uploadedFileName = files.map(f => f.name).join(', ');
     this.extractedInvoice = null;
@@ -915,8 +920,10 @@ export const OcrFacturasView = {
     this.refreshResultView();
     try {
       let allText = '';
+      let sourceText = '';
       for (const file of files) {
         let text = '';
+        let source = '';
         if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
           if (!window.pdfjsLib) throw new Error('No se cargó PDF.js. Actualizá la página.');
           const pdf = await window.pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
@@ -933,15 +940,19 @@ export const OcrFacturasView = {
               else grouped.push({y:item.y,items:[item]});
             }
             const extracted = grouped.map(line => line.items.sort((a,b)=>a.x-b.x).map(item=>item.str).join(' ')).join('\n');
-            if (extracted.trim().length > 50) text += '\n' + extracted;
-            else {
+            if (extracted.trim().length > 50) {
+              text += '\n' + extracted;
+              source += '\n' + content.items.map(item => item.str?.trim()).filter(Boolean).join('\n');
+            } else {
               const viewport = page.getViewport({scale:1.7});
               const canvas = document.createElement('canvas');
               canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
               await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
               if (!window.Tesseract) throw new Error('No se cargó Tesseract OCR.');
               const result = await window.Tesseract.recognize(canvas,'spa+eng');
-              text += '\n' + (result.data?.text || '');
+              const recognized = result.data?.text || '';
+              text += '\n' + recognized;
+              source += '\n' + recognized;
             }
           }
         } else {
@@ -950,10 +961,11 @@ export const OcrFacturasView = {
           text = result.data?.text || '';
         }
         allText += '\n' + text;
+        sourceText += '\n' + (source || text);
       }
       if (!allText.trim()) throw new Error('No se pudo leer texto del comprobante. Probá con una foto más nítida.');
       const lines = allText.split(/\n/).map(x => x.trim()).filter(Boolean);
-      const sysParsed = this.parseSysOrderText(allText);
+      let sysParsed = this.parseSysOrderText(allText);
       const dateMatch = allText.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
       const usDate = allText.match(/(?:transacci[oó]n\s*:\s*|Fecha\s*\/\s*Hora[\s\S]{0,120}?)(\d{1,2})\/(\d{1,2})\/(\d{4})/i) || (sysParsed ? allText.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/) : null);
       const documentDate = usDate ? [usDate[3],usDate[1].padStart(2,'0'),usDate[2].padStart(2,'0')].join('-') : (dateMatch ? [dateMatch[3],dateMatch[2],dateMatch[1]].join('-') : '');
@@ -967,6 +979,15 @@ export const OcrFacturasView = {
         return Number(str);
       };
       const total = totalCandidates.length ? parseMoney(totalCandidates.at(-1)[1]) : 0;
+      if (sysParsed && sourceText !== allText) {
+        const sourceParsed = this.parseSysOrderText(sourceText);
+        const sourceTotal = sourceParsed?.rows.reduce((sum, row) => sum + row.line_total, 0);
+        if (sourceParsed && sourceParsed.orderNumber === sysParsed.orderNumber &&
+            sourceParsed.rows.length > sysParsed.rows.length && sourceParsed.unmatchedRows === 0 &&
+            Math.abs(sourceTotal - total) < 0.02) {
+          sysParsed = sourceParsed;
+        }
+      }
       // Sin un parser de proveedor validado, no inventar renglones ni cantidades.
       this.extractedInvoice = {
         key:'OCR_REAL_PENDIENTE_REVISION', supplier_name:sysParsed ? 'SYS Laboratorio (Productos de Limpieza)' : '', supplier_cuit:cuit,
@@ -992,12 +1013,12 @@ export const OcrFacturasView = {
       if (validSys) this.extractedInvoice.key='OCR_SYS_VALIDADO';
       this.isProcessing = false;
       this.refreshResultView();
-      if (!validSys) alert(sysParsed ? ('Pedido SYS: ' + sysParsed.rows.length + ' renglones detectados. ' + (sysParsed.duplicates.length ? 'Códigos repetidos: ' + sysParsed.duplicates.join(', ') + '. ' : '') + 'Revisá el documento. El registro sigue bloqueado.') : 'Texto extraído del documento real. El formato de productos aún no se reconoce automáticamente; no se modificó stock.');
+      if (!validSys) await salesDialog('Revisar comprobante', sysParsed ? ('Pedido SYS: ' + sysParsed.rows.length + ' renglones detectados. ' + (sysParsed.duplicates.length ? 'Códigos repetidos: ' + sysParsed.duplicates.join(', ') + '. ' : '') + 'Revisá el documento. El registro sigue bloqueado.') : 'Texto extraído del documento real. El formato de productos aún no se reconoce automáticamente; no se modificó stock.');
     } catch(error) {
       this.isProcessing = false;
       this.extractedInvoice = null;
       this.refreshResultView();
-      alert('No se pudo leer la factura: ' + error.message);
+      await salesDialog('Error de lectura', error.message);
     }
   },
 
@@ -1233,7 +1254,7 @@ export const OcrFacturasView = {
       if(!supplier){
         const cuit=String(inv.supplier_cuit||'').replace(/\D/g,'');
         if(cuit.length!==11)throw Error('Proveedor nuevo: revisá el CUIT de 11 dígitos en la factura.');
-        if(!confirm('Proveedor nuevo: '+inv.supplier_name+' (CUIT '+cuit+'). ¿Crear su ficha en Supabase?'))return;
+        if (!await salesDialog('Nuevo proveedor', inv.supplier_name + ' (CUIT ' + cuit + ')', 'Crear proveedor')) return;
         supplier=await rpc('stayclean_staff_register_supplier',{p_supplier:{name:inv.supplier_name,cuit,address:inv.supplier_address||'',city:inv.supplier_city||''}});
       }
       const items=[];const seen=new Set();
@@ -1248,10 +1269,25 @@ export const OcrFacturasView = {
         if(!product){
           const name=String(it.description||it.name||'').trim();
           if(name.length<3)throw Error('Producto nuevo '+code+': falta descripción verificable.');
-          if(!confirm('Producto nuevo '+code+': '+name+'. ¿Crear ficha SIN publicar en la tienda y con precio pendiente?'))return;
-          const unit=prompt('Unidad VENDIBLE del producto '+code+' (ej.: bidón 5L, pack x3, unidad):','unidad');
-          if(!unit)return;
-          const factorText=prompt('Cantidad de unidades BASE que representa una unidad vendible (entero positivo):','1');
+          const unitField = document.createElement('input');
+          unitField.className = 'w-full rounded-lg border px-3 py-2';
+          unitField.setAttribute('aria-label', 'Unidad vendible');
+          unitField.value = it.inventory_unit || 'unidad';
+          unitField.required = true;
+          const unit = await salesDialog('Nuevo producto ' + code,
+            name + '. Indicá la unidad vendible. La ficha quedará oculta, con precio pendiente.', 'Continuar', unitField);
+          if (!unit || !unit.trim()) return;
+          const factorField = document.createElement('input');
+          factorField.className = unitField.className;
+          factorField.setAttribute('aria-label', 'Unidades base por unidad vendible');
+          factorField.type = 'number';
+          factorField.min = '1';
+          factorField.step = '1';
+          factorField.value = '1';
+          factorField.required = true;
+          const factorText = await salesDialog('Conversión de ' + code,
+            'Ingresá las unidades base que representa una unidad vendible.', 'Crear producto', factorField);
+          if (factorText === false) return;
           const factor=Number(factorText);
           if(!Number.isInteger(factor)||factor<=0)throw Error('Factor de conversión inválido');
           product=await rpc('stayclean_staff_register_product',{p_product:{sku:it.code,name,sale_unit:unit,sale_to_base_factor:factor}});
@@ -1272,7 +1308,7 @@ export const OcrFacturasView = {
       if(this.purchaseRequest?.identity!==identity)this.purchaseRequest={identity,id:crypto.randomUUID()};
       const id=this.purchaseRequest.id;
       const message='Confirmar RECEPCIÓN CENTRAL de '+invoice+' ('+supplier.name+') con '+items.length+' productos y '+items.reduce((n,x)=>n+x.quantity_base,0)+' unidades base. Esta acción SUMA stock real y no se puede deshacer automáticamente.';
-      if(!window.confirm(message))return;
+      if (!await salesDialog('Confirmar recepción', message, 'Ingresar stock')) return;
       const result=await rpc('stayclean_staff_receive_purchase',{p_purchase:{request_id:id,supplier_id:supplier.id,invoice_number:invoice,notes:inv.notes||'',items}});
       if(!result?.success)throw Error('Supabase no confirmó la recepción');
       this.purchaseRequest=null;

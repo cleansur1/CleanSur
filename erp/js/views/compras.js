@@ -7,7 +7,8 @@ import { bindArchive, isCancelled } from './archive.js?v=2';
 import { statusColor } from './status_badge.js';
 import { db } from '../db.js';
 import { Formatter, PackagingEngine, LogisticsCostDistributor } from '../models.js';
-import { OcrFacturasView } from './ocr_facturas.js?v=10.6';
+import { OcrFacturasView } from './ocr_facturas.js?v=invoice-dialogs-1';
+import { salesDialog } from './sales_dialog.js?v=store-account-1';
 let filterSupplierId = 'ALL';
 let filterDateFrom = '';
 let filterDateTo = '';
@@ -755,7 +756,7 @@ export const ComprasView = {
     const p = purchases.find(item => String(item.id) === String(purchaseId) || String(item.purchase_number) === String(purchaseId));
     if (!p) {
       console.warn('Factura no encontrada:', purchaseId);
-      alert('Comprobante no encontrado.');
+      salesDialog('Compras y facturas', 'Comprobante no encontrado.');
       return;
     }
 
@@ -1268,11 +1269,11 @@ export const ComprasView = {
     try {
       db.rectifyPurchase(editPur.id, rectData, reason);
       this.closeEditModal();
-      alert(`¡Factura ${editPur.invoice_number} guardada con éxito! Stock y costos actualizados.`);
+      salesDialog('Compras y facturas', `¡Factura ${editPur.invoice_number} guardada con éxito! Stock y costos actualizados.`);
       ComprasView.render(document.getElementById('app-content'));
     } catch (err) {
       console.error(err);
-      alert(`Error al guardar cambios de factura: ${err.message}`);
+      salesDialog('Compras y facturas', `Error al guardar cambios de factura: ${err.message}`);
     }
   },
 
@@ -1403,18 +1404,18 @@ export const ComprasView = {
 
   async confirmPurchase() {
     if (purchaseItems.length === 0) {
-      alert('Debés agregar al menos un producto a la compra.');
+      salesDialog('Compras y facturas', 'Debés agregar al menos un producto a la compra.');
       return;
     }
     const supplierId = document.getElementById('purchaseSupplierSelect')?.value;
     const selectedSupplier = db.getSuppliers().find(supplier => supplier.id === supplierId);
     if (!selectedSupplier) {
-      alert('Seleccioná el proveedor de la compra.');
+      salesDialog('Compras y facturas', 'Seleccioná el proveedor de la compra.');
       return;
     }
     const invNum = document.getElementById('purchaseInvoiceNumber')?.value.trim();
     if (!invNum) {
-      alert('Ingresá el número de factura o remito.');
+      salesDialog('Compras y facturas', 'Ingresá el número de factura o remito.');
       return;
     }
 
@@ -1437,7 +1438,7 @@ export const ComprasView = {
         if (logisticsTotal>0) throw Error('Registrá los gastos logísticos desde el circuito de factura OCR.');
         const result = await this.callPurchaseRpc('stayclean_staff_receive_purchase',{p_purchase:{...payload,request_id:this.centralPurchaseRequest}});
         if (!result?.success) throw Error('Supabase no confirmó la compra.');
-      } catch(error) { alert(error.message); button.disabled=false; return; }
+      } catch(error) { salesDialog('Compras y facturas', error.message); button.disabled=false; return; }
       this.centralPurchaseSignature=null;
       await this.reloadAfterPurchaseChange();
       return;
@@ -1465,10 +1466,10 @@ export const ComprasView = {
         }))
       });
 
-      alert(`¡Compra ${pur.purchase_number} registrada correctamente! El stock fue actualizado.`);
+      salesDialog('Compras y facturas', `¡Compra ${pur.purchase_number} registrada correctamente! El stock fue actualizado.`);
       window.app.navigate('compras');
     } catch (e) {
-      alert(`Error al registrar compra: ${e.message}`);
+      salesDialog('Compras y facturas', `Error al registrar compra: ${e.message}`);
     }
   },
 
@@ -1507,7 +1508,7 @@ export const ComprasView = {
       await this.refreshCentralPurchases();
     } catch (error) {
       console.error('Cambio guardado. No se pudo actualizar la vista.', error);
-      alert('El cambio quedó guardado en Supabase. Volvé a ingresar para actualizar la vista.');
+      salesDialog('Compras y facturas', 'El cambio quedó guardado en Supabase. Volvé a ingresar para actualizar la vista.');
     }
   },
 
@@ -1598,7 +1599,7 @@ export const ComprasView = {
 
   viewCentralPurchase(id) {
     const p=db.getPurchases().find(p=>String(p.id)===String(id));
-    if(!p)return alert('Comprobante no encontrado');
+    if(!p)return salesDialog('Compras y facturas', 'Comprobante no encontrado');
     const esc=x=>String(x??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     const modal=document.createElement('div');
     modal.id='centralPurchaseDetailModal';
@@ -1633,22 +1634,28 @@ export const ComprasView = {
   async editCentralPurchase(id) {
     if(!window.app?.centralReadOnly)return this.openEditInvoiceModal(id);
     const p=db.getPurchases().find(p=>String(p.id)===String(id));
-    if(!p)return alert('Comprobante no encontrado');
+    if(!p)return salesDialog('Compras y facturas', 'Comprobante no encontrado');
     window.app.navigate('compras', {action:'ocr', editingPurchase:p});
   },
 
   async cancelPurchase(purchaseId) {
     if(!window.app?.centralReadOnly) {
-      alert('La anulación requiere conexión a Supabase para preservar el inventario.');return;
+      salesDialog('Compras y facturas', 'La anulación requiere conexión a Supabase para preservar el inventario.');return;
     }
     const p=db.getPurchases().find(p=>String(p.id)===String(purchaseId));
-    if(!p)return alert('Compra no encontrada');
-    if(!confirm('¿Eliminar/anular '+p.invoice_number+'? Se intentará revertir su stock y conservar el historial.'))return;
-    const reason=prompt('Motivo de eliminación/anulación:');
-    if(reason===null)return;
-    if(reason.trim().length<8)return alert('Ingresá un motivo de al menos 8 caracteres');
-    try{await this.centralPurchaseRpc('ANULAR',purchaseId,{reason});await this.reloadAfterPurchaseChange();alert('Compra anulada en Supabase y stock revertido.');}
-    catch(err){alert('No se pudo anular: '+err.message);}
+    if(!p)return salesDialog('Compras y facturas', 'Compra no encontrada');
+    const reasonField = document.createElement('input');
+    reasonField.className = 'w-full rounded-lg border px-3 py-2';
+    reasonField.setAttribute('aria-label', 'Motivo de anulación');
+    reasonField.required = true;
+    reasonField.minLength = 8;
+    const reason = await salesDialog('Anular ' + p.invoice_number,
+      'Ingresá el motivo de la anulación. Se intentará revertir el stock y conservar el historial.',
+      'Anular compra', reasonField);
+    if (reason === false) return;
+    if (reason.trim().length < 8) return salesDialog('Compras y facturas', 'Ingresá un motivo de al menos 8 caracteres');
+    try{await this.centralPurchaseRpc('ANULAR',purchaseId,{reason});await this.reloadAfterPurchaseChange();salesDialog('Compras y facturas', 'Compra anulada en Supabase y stock revertido.');}
+    catch(err){salesDialog('Compras y facturas', 'No se pudo anular: '+err.message);}
   }
 };
 
