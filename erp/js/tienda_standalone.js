@@ -33,7 +33,7 @@ class TiendaStandaloneApp {
   }
 
   init() {
-    this.loadProducts().finally(() => this.watchCatalogTotal());
+    this.loadProducts().finally(() => this.watchCatalogAvailability());
     this.restoreCustomerSession();
     this.setupEventListeners();
     lockStoreOverlays();
@@ -405,7 +405,7 @@ class TiendaStandaloneApp {
     if (label.textContent !== total) label.textContent = total;
   }
 
-  watchCatalogTotal() {
+  watchCatalogAvailability() {
     const label = document.getElementById('catalogTotal');
     if (!label) return;
     let refreshing = false;
@@ -413,7 +413,7 @@ class TiendaStandaloneApp {
       if (document.hidden || refreshing) return;
       refreshing = true;
       try {
-        this.updateCatalogTotal(await staycleanPublicCatalogWithCategories());
+        await this.loadProducts({ background: true });
       } catch (error) {
         console.error('No se pudo actualizar el total del catálogo', error);
       } finally {
@@ -424,7 +424,7 @@ class TiendaStandaloneApp {
     window.setInterval(refresh, 60_000);
   }
 
-  async loadProducts() {
+  async loadProducts({ background = false } = {}) {
     // Catálogo remoto: jamás mostrar stock local como si fuera compartido.
     try {
       const [rows, forms] = await Promise.all([staycleanPublicCatalogWithCategories(), publicPresentations()]);
@@ -450,11 +450,12 @@ class TiendaStandaloneApp {
           option.hidden = !availableCategories.has(option.value);
           option.disabled = option.hidden;
         }
-        if (!availableCategories.has(categoryFilter.value)) categoryFilter.value = 'all';
+        if (categoryFilter.value !== 'all' && !availableCategories.has(categoryFilter.value)) { categoryFilter.value = 'all'; this.activeFilters.category = 'all'; }
       }
       this.applyFilters();
-      void this.loadAromaFilter();
+      if (!background) void this.loadAromaFilter();
     } catch (error) {
+      if (background) { console.error('No se pudo actualizar el stock del catálogo', error); return; }
       const label = document.getElementById('catalogTotal');
       if (label) label.textContent = '—';
       this.products = [];
@@ -704,6 +705,7 @@ class TiendaStandaloneApp {
                 ${escapeCatalogText(withoutBoxNotes(p.presentation) || 'Presentación profesional')}
               </p>
 
+              ${/^PROMO-/i.test(p.sku || '') && p.in_stock ? `<p class="text-xs font-semibold text-emerald-700">${p.current_stock} ${p.current_stock === 1 ? 'promo disponible' : 'promos disponibles'}</p>` : ''}
               <!-- Precio de venta -->
               <div class="pt-2 flex items-baseline gap-2">
                 <span class="price-stayclean text-base sm:text-lg font-black tracking-tight">
@@ -783,7 +785,8 @@ class TiendaStandaloneApp {
             <div class="flex items-center gap-2">
               ${p.discount_pct > 0 ? `<span class="badge-off px-2.5 py-0.5 rounded text-[11px] font-bold">-${p.discount_pct}% OFF</span>` : ''}
               <span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                ${available > 0 ? `Disponible (${available})` : 'Sin stock'}
+                ${/^PROMO-/i.test(p.sku || '') ? `<p class="text-xs font-semibold text-slate-600">${available} ${available === 1 ? 'promo disponible' : 'promos disponibles'} · stock compartido con los productos individuales</p>` : ''}
+           ${available > 0 ? `Disponible (${available})` : 'Sin stock'}
               </span>
             </div>
 

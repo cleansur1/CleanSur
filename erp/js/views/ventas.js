@@ -1,5 +1,7 @@
 import { staffPresentations, presentationOptions } from '../presentations.js?v=1';
 let posPresentations=[];
+let promoStock=new Map();
+import { staycleanPublicCatalog } from '../supabase_public.js';
 import { markOrderReviewed } from '../order_alerts.js';
 import { bindArchive, isCancelled } from './archive.js?v=2';
 import { statusColor } from './status_badge.js';
@@ -241,7 +243,14 @@ export const VentasView = {
   },
 
   async renderNewSale(container, customers, products, priceLists) {
-    try { posPresentations=window.app.centralReadOnly ? await staffPresentations() : []; }
+    try {
+      posPresentations=window.app.centralReadOnly ? await staffPresentations() : [];
+      promoStock=new Map();
+      if (window.app.centralReadOnly) {
+        try { promoStock=new Map((await staycleanPublicCatalog()).filter(p=>/^PROMO-/i.test(p.sku || '')).map(p=>[p.id,Number(p.available_stock)])); }
+        catch (error) { console.warn('No se pudo consultar la disponibilidad de promociones',error); }
+      }
+    }
     catch(error) { container.textContent=error.message; return; }
     if (window.app.currentRoute !== 'ventas') return;
     // Inicializar carro vacío si no tiene ítems
@@ -481,7 +490,7 @@ export const VentasView = {
           const prod = products.find(p => p.id === item.product_id);
           if (prod) {
             const presentation=posPresentations.find(form=>form.id===item.presentation_id);
-            item.unit_price=selectedCustomer?.cost_price_list_enabled ? item.unit_cost :
+            item.unit_price=selectedCustomer?.cost_price_list_enabled ? (/^PROMO-/i.test(prod.sku || '') ? Number(prod.sale_price) : item.unit_cost) :
               Number(presentation?.price ?? prod.sale_price ?? 0)*(list?.discount_pct == null ? factor : 1-Number(list.discount_pct)/100);
           }
         });
@@ -523,7 +532,9 @@ export const VentasView = {
 
         resultsContainer.innerHTML = filtered.slice(0, 10).map(p => {
           const price = (p.sale_price || 0) * factor;
-          const isLow = p.current_stock <= (p.min_stock || 5);
+          const isPromo = /^PROMO-/i.test(p.sku || '');
+          const stock = isPromo ? promoStock.get(p.id) : Number(p.current_stock);
+          const isLow = Number.isFinite(stock) && stock <= (p.min_stock || 5);
           return `
             <div class="p-2.5 flex items-center justify-between hover:bg-emerald-50/60 transition cursor-pointer"  >
               <div class="min-w-0 pr-2">
@@ -533,7 +544,7 @@ export const VentasView = {
                   <span>•</span>
                   <span>Unidad: ${p.sale_unit}</span>
                   <span>•</span>
-                  <span class="font-semibold ${isLow ? 'text-amber-600' : 'text-emerald-600'}">Stock: ${p.current_stock}</span>
+                  <span class="font-semibold ${isLow ? 'text-amber-600' : 'text-emerald-600'}">${isPromo ? 'Armables' : 'Stock'}: ${Number.isFinite(stock) ? stock : 'Consultar'}</span>
                 </div>
               </div>
               <div class="text-right whitespace-nowrap">
@@ -594,7 +605,7 @@ window.ventasModule = {
     const presentation=posPresentations.find(form=>form.id===presentationId && form.product_id===productId);
     const unitFactor=Number(presentation?.factor || prod.sale_to_base_factor || 1);
     const basePrice=selectedCustomer?.cost_price_list_enabled
-      ? Number(prod.caviahue_cost || 0)*unitFactor
+      ? (/^PROMO-/i.test(prod.sku || '') ? Number(prod.sale_price) : Number(prod.caviahue_cost || 0)*unitFactor)
       : Number(presentation?.price ?? prod.sale_price ?? 0)*(list?.discount_pct == null ? factor : 1-Number(list.discount_pct)/100);
 
     const existing = cartItems.find(it => it.product_id === productId && (it.presentation_id || '') === presentationId);

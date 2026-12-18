@@ -3,11 +3,15 @@ import { setCentralStock, readCentral } from '../supabase_erp_adapter.js';
 // Stock valorizado, cálculo de días de stock/cobertura, ajuste manual obligatorio con trazabilidad y filtros.
 
 import { db } from '../db.js';
+import { staycleanPublicCatalog } from '../supabase_public.js';
+const isBundle = product => /^PROMO-/i.test(product?.sku || '');
 import { Formatter, InventoryAnalytics } from '../models.js';
 
 export const StockView = {
   render(container) {
-    const products = db.getProducts();
+    const allProducts = db.getProducts();
+    const products = allProducts.filter(p => !isBundle(p));
+    const bundles = allProducts.filter(isBundle);
     const movements = db.getInventoryMovements();
 
     // Métricas globales de stock
@@ -58,6 +62,7 @@ export const StockView = {
           </div>
         </div>
 
+        ${bundles.length ? `<div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"><h2 class="text-sm font-bold text-slate-800">Promociones armables</h2><p class="text-xs text-slate-500 mt-1">Disponibilidad según componentes; no se suma al inventario físico.</p><div id="bundleStockSummary" class="mt-3 grid sm:grid-cols-3 gap-2 text-xs">Consultando disponibilidad…</div></div>` : ''}
         <!-- Pestañas: Inventario Actual / Historial de Movimientos -->
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="border-b border-slate-200 bg-slate-50 px-4 flex items-center gap-4 text-xs font-bold">
@@ -234,6 +239,17 @@ export const StockView = {
       </div>
     `;
 
+    const summary = container.querySelector('#bundleStockSummary');
+    if (summary) staycleanPublicCatalog().then(rows => {
+      if (!summary.isConnected) return;
+      const counts = new Map(rows.map(p=>[p.id,Number(p.available_stock)]));
+      summary.replaceChildren(...bundles.map(p=>{
+        const item=document.createElement('div');
+        item.className='rounded-lg border border-slate-200 p-3 font-semibold text-slate-700';
+        item.textContent=`${p.name}: ${counts.has(p.id) ? counts.get(p.id) + ' disponibles' : 'Consultar'}`;
+        return item;
+      }));
+    }).catch(()=>{ summary.textContent='No se pudo consultar la disponibilidad.'; });
     if (window.lucide) window.lucide.createIcons();
   }
 };

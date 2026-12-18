@@ -9,7 +9,8 @@ import { staycleanPublicCatalog } from '../supabase_public.js';
 
 let productChart = null;
 let bundleAvailability = new Map();
-const bundleStock = product => bundleAvailability.has(product.sku) ? bundleAvailability.get(product.sku) : Number(product.current_stock || 0);
+const isBundle = product => /^PROMO-/i.test(product?.sku || '');
+const bundleStock = product => isBundle(product) ? (bundleAvailability.get(product.sku) ?? null) : Number(product.current_stock || 0);
 async function refreshBundleAvailability() {
   const catalog = await staycleanPublicCatalog();
   bundleAvailability = new Map(catalog.filter(p => String(p.sku || '').startsWith('PROMO-')).map(p => [p.sku, Number(p.available_stock || 0)]));
@@ -27,7 +28,7 @@ function productProfitability(product) {
 
 export const ProductosView = {
   async render(container, params = {}) {
-    try { await refreshBundleAvailability(); } catch (error) { console.warn('No se pudo actualizar disponibilidad de promociones', error); }
+    try { await refreshBundleAvailability(); } catch (error) { bundleAvailability = new Map(); console.warn('No se pudo actualizar disponibilidad de promociones', error); }
     const isNew = params.action === 'new';
     const editId = params.editId;
     const viewId = params.viewId;
@@ -117,7 +118,7 @@ export const ProductosView = {
                   const cat = categories.find(c => c.id === p.category_id);
                   const shownStock = bundleStock(p);
                   const isLow = shownStock > 0 && shownStock <= (p.min_stock || 5);
-                  const isOut = shownStock <= 0;
+                  const isOut = shownStock !== null && shownStock <= 0;
                   const { cost, margin, markup, profit } = productProfitability(p);
                   const isLowMargin = margin !== null && margin < (p.target_margin || 35);
                   return `
@@ -141,7 +142,7 @@ export const ProductosView = {
                        <td class="py-3 px-3 text-right font-bold">${profit === null ? "Sin costo" : Formatter.money(profit)}</td>
                       <td class="py-3 px-3 text-center">
                         <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${isOut ? 'bg-rose-100 text-rose-800' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
-                          ${shownStock} ${escapeProductText(p.sale_unit)}
+                          ${shownStock === null ? 'Consultar' : `${shownStock} ${escapeProductText(p.sale_unit)}`}
                         </span>
                       </td>
                       <td class="py-3 px-3 text-slate-500 text-[11px]">${escapeProductText(p.warehouse_location || '-')}</td>
@@ -339,8 +340,8 @@ export const ProductosView = {
 
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
               <div>
-                <label class="block font-bold text-slate-700 mb-1">Stock Actual</label>
-                <input type="number" name="current_stock" value="${product ? product.current_stock : 0}" class="w-full border border-slate-300 rounded-lg p-2 text-center font-bold">
+                <label class="block font-bold text-slate-700 mb-1">${isBundle(product) ? 'Stock físico (no independiente)' : 'Stock Actual'}</label>
+                <input type="number" name="current_stock" ${isBundle(product) ? 'readonly title="La disponibilidad se calcula a partir de los componentes"' : ''} value="${product ? product.current_stock : 0}" class="w-full border border-slate-300 rounded-lg p-2 text-center font-bold">
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">Stock Mínimo (Alerta)</label>
@@ -484,7 +485,7 @@ export const ProductosView = {
 
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
             <div class="text-xs text-slate-500 font-medium">Stock Actual</div>
-            <div class="text-lg font-bold text-slate-800 mt-1">${bundleStock(product)} ${escapeProductText(product.sale_unit)}</div>
+            <div class="text-lg font-bold text-slate-800 mt-1">${bundleStock(product) ?? 'Consultar'} ${escapeProductText(product.sale_unit)}</div>
             <div class="text-[11px] text-slate-500">Mín: ${product.min_stock} | Máx: ${product.max_stock}</div>
           </div>
 
