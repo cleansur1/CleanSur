@@ -19,4 +19,4 @@ jobs:
             node --check "$file"
           done
       - name: Verify product save regression
-        run: node --test tests/product_form.test.mjs
+        run: node --test tests/product_form.test.mjs tests/product_archive.test.mjs

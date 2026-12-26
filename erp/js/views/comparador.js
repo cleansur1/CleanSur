@@ -3,7 +3,7 @@
 
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
-import { ComprasView } from './compras.js?v=supplier-profile-2';
+import { ComprasView } from './compras.js?v=product-status-1';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[character]);

@@ -30,7 +30,7 @@ export const ComprasView = {
     const products = db.getProducts();
 
     if (action === 'new') {
-      this.renderNewPurchase(container, suppliers, products);
+      this.renderNewPurchase(container, suppliers, products.filter(p => p.active !== false));
     } else if (action === 'ocr') {
       this.renderUnifiedOcrTab(container, purchases, params);
     } else {

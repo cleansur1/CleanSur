@@ -38,7 +38,7 @@ export const TiendaView = {
         (p.brand || '').toLowerCase().includes(q) || 
         (p.sku || '').toLowerCase().includes(q) || 
         (p.presentation || '').toLowerCase().includes(q);
-      return matchCat && matchSearch;
+      return p.active !== false && matchCat && matchSearch;
     });
 
     container.innerHTML = `

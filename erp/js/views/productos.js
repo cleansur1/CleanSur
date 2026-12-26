@@ -3,12 +3,13 @@ import { staffPresentations } from '../presentations.js?v=1';
 // CRUD completo, conversiones de unidades, costos Caviahue, márgenes vs markup e historial.
 
 import { db } from '../db.js';
-import { editCentralProduct, readCentral, saveCentralProductForm } from '../supabase_erp_adapter.js?v=product-supplier-1';
+import { editCentralProduct, readCentral, saveCentralProductForm, setCentralProductActive } from '../supabase_erp_adapter.js?v=product-status-1';
 import { Formatter, PricingCalculator } from '../models.js';
 import { staycleanPublicCatalog } from '../supabase_public.js';
 
 let productChart = null;
 let bundleAvailability = new Map();
+const productStateRequests = new Set();
 const isBundle = product => /^PROMO-/i.test(product?.sku || '');
 const bundleStock = product => isBundle(product) ? (bundleAvailability.get(product.sku) ?? null) : Number(product.current_stock || 0);
 async function refreshBundleAvailability() {
@@ -85,11 +86,16 @@ export const ProductosView = {
               ${categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
             </select>
 
+            <select id="filterProductStatus" aria-label="Estado del producto" class="border border-slate-300 rounded-lg px-3 py-2 bg-white text-slate-700">
+              <option value="ACTIVOS">Productos activos</option>
+              <option value="INACTIVOS">Archivados / inactivos</option>
+              <option value="TODOS">Todos los productos</option>
+            </select>
             <select id="filterStockStatus" class="border border-slate-300 rounded-lg px-3 py-2 bg-white text-slate-700">
               <option value="TODOS">Todos los Stocks</option>
               <option value="BAJO">Stock Bajo / Crítico</option>
               <option value="SIN_STOCK">Sin Stock</option>
-              <option value="ACTIVO">Activos</option>
+
             </select>
           </div>
         </div>
@@ -122,10 +128,10 @@ export const ProductosView = {
                   const { cost, margin, markup, profit } = productProfitability(p);
                   const isLowMargin = margin !== null && margin < (p.target_margin || 35);
                   return `
-                    <tr class="hover:bg-slate-50 transition" data-cat="${p.category_id}" data-low="${isLow}" data-out="${isOut}">
+                    <tr class="hover:bg-slate-50 transition" data-cat="${p.category_id}" data-low="${isLow}" data-out="${isOut}" data-active="${p.active !== false}">
                       <td class="py-3 px-3 font-mono font-bold text-slate-700">${escapeProductText(p.sku)}</td>
                       <td class="py-3 px-3">
-                        <div class="font-bold text-slate-900">${escapeProductText(p.name)}</div>
+                        <div class="font-bold text-slate-900">${escapeProductText(p.name)} ${p.active === false ? '<span class="ml-1 rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Archivado</span>' : ''}</div>
                         <div class="text-[11px] text-slate-500">${escapeProductText(p.brand || 'Genérico')} • ${escapeProductText(p.presentation || p.sale_unit)}</div>
                       </td>
                       <td class="py-3 px-3">
@@ -154,8 +160,8 @@ export const ProductosView = {
                         <button onclick="window.app.navigate('productos', { editId: '${p.id}' })" title="Editar Producto" class="p-1.5 text-slate-600 hover:bg-slate-100 rounded">
                           <i data-lucide="edit-3" class="w-4 h-4"></i>
                         </button>
-                        <button onclick="window.productosModule.deleteProd('${p.id}')" title="Eliminar" class="p-1.5 text-rose-500 hover:bg-rose-50 rounded">
-                          <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        <button type="button" data-product-state-action="${p.active === false ? 'restore' : 'archive'}" data-product-id="${escapeProductText(p.id)}" title="${p.active === false ? 'Reactivar producto' : 'Eliminar del catálogo (archivar)'}" aria-label="${p.active === false ? 'Reactivar producto' : 'Eliminar del catálogo (archivar)'}" class="p-1.5 ${p.active === false ? 'text-emerald-700 hover:bg-emerald-50' : 'text-rose-500 hover:bg-rose-50'} rounded">
+                          <i data-lucide="${p.active === false ? 'rotate-ccw' : 'trash-2'}" class="w-4 h-4"></i>
                         </button>
                       </td>
                     </tr>
@@ -170,6 +176,10 @@ export const ProductosView = {
 
     if (window.lucide) window.lucide.createIcons();
     this.attachListFilters();
+    container.querySelectorAll('[data-product-state-action]').forEach(button => {
+      button.addEventListener('click', () => window.productosModule.changeProductState(
+        button.dataset.productId, button.dataset.productStateAction === 'restore', button));
+    });
   },
 
   renderProductForm(container, categories, suppliers, product = null, presentations = []) {
@@ -596,11 +606,13 @@ export const ProductosView = {
     const searchInput = document.getElementById('searchProdInput');
     const catSelect = document.getElementById('filterCategory');
     const stockSelect = document.getElementById('filterStockStatus');
+    const stateSelect = document.getElementById('filterProductStatus');
 
     const filterRows = () => {
       const q = (searchInput?.value || '').toLowerCase().trim();
       const cat = catSelect?.value || 'TODAS';
       const st = stockSelect?.value || 'TODOS';
+      const state = stateSelect?.value || 'ACTIVOS';
       const rows = document.querySelectorAll('#productsTableBody tr');
 
       rows.forEach(r => {
@@ -611,13 +623,17 @@ export const ProductosView = {
         if (st === 'BAJO') matchesStock = r.getAttribute('data-low') === 'true';
         if (st === 'SIN_STOCK') matchesStock = r.getAttribute('data-out') === 'true';
 
-        r.style.display = matchesQ && matchesCat && matchesStock ? '' : 'none';
+        const active = r.getAttribute('data-active') === 'true';
+        const matchesState = state === 'TODOS' || (state === 'ACTIVOS' ? active : !active);
+        r.style.display = matchesQ && matchesCat && matchesStock && matchesState ? '' : 'none';
       });
     };
 
     if (searchInput) searchInput.addEventListener('input', filterRows);
     if (catSelect) catSelect.addEventListener('change', filterRows);
     if (stockSelect) stockSelect.addEventListener('change', filterRows);
+    if (stateSelect) stateSelect.addEventListener('change', filterRows);
+    filterRows();
   },
 
   attachFormListeners() {
@@ -785,13 +801,33 @@ window.productosModule = {
     }
   },
 
-  deleteProd(id) {
-    const prod = db.getProduct(id);
-    if (!prod) return;
-    if (confirm(`¿Estás seguro de eliminar el producto ${prod.name}?`)) {
-      db.deleteProduct(id);
-      window.app.showNotification(`Producto eliminado.`, 'info');
+  async changeProductState(id, active, button) {
+    const product = db.getProduct(id);
+    if (!product || productStateRequests.has(id)) return;
+    const stock = Number(product.current_stock || 0);
+    const message = active
+      ? '¿Reactivar "' + product.name + '"? Volverá al catálogo del ERP. Podés publicarlo en la tienda desde su ficha.'
+      : '¿Eliminar "' + product.name + '" del catálogo activo? Se archivará y dejará de estar publicado. Se conservarán las facturas, ventas e historial.'
+        + (stock !== 0 ? '\n\nStock registrado: ' + stock + ' ' + (product.sale_unit || 'unidades') + '. No se descontará ni modificará.' : '');
+    if (!confirm(message)) return;
+    productStateRequests.add(id);
+    if (button) button.disabled = true;
+    try {
+      if (window.app.centralReadOnly) {
+        const updated = await setCentralProductActive(id, active);
+        if (updated?.id !== id || updated.active !== active) throw Error('Supabase no confirmó el cambio de estado.');
+        db.centralSetTable('products', db.getProducts().map(row => row.id === id ? updated : row));
+      } else {
+        db.saveTable('products', db.getProducts().map(row => row.id === id ? {...row,active,publish_online:false} : row));
+        db.logAudit(active ? 'REACTIVAR_PRODUCTO' : 'ARCHIVAR_PRODUCTO', 'PRODUCTOS', product.name);
+      }
+      window.app.showNotification(active ? 'Producto reactivado.' : 'Producto archivado. Stock e historial sin cambios.', 'success');
       window.app.navigate('productos');
+    } catch (error) {
+      alert(error.message || 'No se pudo cambiar el estado del producto.');
+    } finally {
+      productStateRequests.delete(id);
+      if (button) button.disabled = false;
     }
   },
 

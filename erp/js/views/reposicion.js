@@ -6,7 +6,7 @@ import { Formatter, InventoryAnalytics } from '../models.js';
 
 export const ReposicionView = {
   render(container) {
-    const products = db.getProducts();
+    const products = db.getProducts().filter(p => p.active !== false);
     const suppliers = db.getSuppliers();
 
     // Calcular análisis de reposición para cada producto

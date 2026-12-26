@@ -8,14 +8,14 @@ import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } f
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
 import { DashboardView } from './views/dashboard.js?v=receivables-2';
 import { VentasView } from './views/ventas.js?v=receivables-2';
-import { ComprasView } from './views/compras.js?v=supplier-profile-2';
-import { ProductosView } from './views/productos.js?v=save-product-3';
-import { StockView } from './views/stock.js?v=combo-stock-2';
+import { ComprasView } from './views/compras.js?v=product-status-1';
+import { ProductosView } from './views/productos.js?v=product-status-1';
+import { StockView } from './views/stock.js?v=product-status-1';
 import { PreciosView } from './views/precios.js?v=6.0';
 import { ClientesView } from './views/clientes.js?v=cost-list-save-2';
 import { CuentasCorrientesView } from './views/cuentas_corrientes.js?v=6.0';
-import { ComparadorView } from './views/comparador.js?v=supplier-profile-2';
-import { ReposicionView } from './views/reposicion.js?v=6.0';
+import { ComparadorView } from './views/comparador.js?v=product-status-1';
+import { ReposicionView } from './views/reposicion.js?v=product-status-1';
 import { EstacionalidadView } from './views/estacionalidad.js?v=6.0';
 import { GastosView } from './views/gastos.js?v=6.0';
 import { OrdenesCompraView } from './views/ordenes_compra.js?v=commercial-presentations-1';
@@ -26,7 +26,7 @@ import { UsuariosView } from './views/usuarios.js?v=6.1';
 import { OcrFacturasView } from './views/ocr_facturas.js?v=invoice-dialogs-1';
 import { CajaView } from './views/caja.js?v=receivables-1';
 import { ArcaView } from './views/arca.js?v=fiscal-dialogs-1';
-import { TiendaView } from './views/tienda.js?v=promo-stock-1';
+import { TiendaView } from './views/tienda.js?v=product-status-1';
 
 class App {
   constructor() {
@@ -538,6 +538,7 @@ function bootCentralReadOnly() {
           const profileControl = app.currentRoute === 'usuarios' && control.matches('[data-central-display-profile]');
           const storeControl = app.currentRoute === 'tienda' && control.matches('[data-copy-store-link], [data-store-category]');
           const priceControl = app.currentRoute === 'productos' && control.closest('#productForm');
+          const productStateControl = app.currentRoute === 'productos' && control.matches('#mainContent [data-product-state-action]');
           const purchaseOrderControl = app.currentRoute === 'ordenes_compra' &&
             (control.matches('[data-purchase-order-control]') || control.closest('#purchaseOrderDialog'));
           const archiveControl = ['compras', 'ordenes_compra', 'ventas', 'pedidos'].includes(app.currentRoute) &&
@@ -547,7 +548,7 @@ function bootCentralReadOnly() {
           const salesControl = ['ventas', 'pedidos'].includes(app.currentRoute) &&
             (control.matches('[data-new-sale], [data-retry-sales], [data-pos-add], #btnConfirmSale, [data-history-action]') ||
               handler.startsWith('window.pedidosModule.convertOrder(') || handler.startsWith('window.pedidosModule.cancelOrder(') || handler.startsWith('window.ventasModule.removeFromCart('));
-          if ((app.currentRoute === "caja" && control.matches("[data-cash-action]")) || fiscalControl || archiveControl || salesControl || purchaseOrderControl || safeNavigation || (app.currentRoute === 'clientes' && control.matches('[data-customer-credit], [data-customer-withdrawal], [data-save-cost-list]')) || supplierProfileControl || profileControl || storeControl || priceControl || stockControl || ocrReadControl || purchaseControl || (app.currentRoute === 'stock' && control.closest('#adjustStockModal'))) return;
+          if ((app.currentRoute === "caja" && control.matches("[data-cash-action]")) || fiscalControl || archiveControl || salesControl || purchaseOrderControl || safeNavigation || (app.currentRoute === 'clientes' && control.matches('[data-customer-credit], [data-customer-withdrawal], [data-save-cost-list]')) || supplierProfileControl || profileControl || storeControl || priceControl || productStateControl || stockControl || ocrReadControl || purchaseControl || (app.currentRoute === 'stock' && control.closest('#adjustStockModal'))) return;
           e.preventDefault(); e.stopImmediatePropagation();
           alert('Esta operación todavía no está habilitada en el ERP de CleanSur.');
         }

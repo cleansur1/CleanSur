@@ -143,3 +143,16 @@ export async function saveCentralProductForm(productId, changes, newSupplier, ex
   if (!response.ok) throw new Error(data.message || 'No se pudo guardar el producto y proveedor');
   return data;
 }
+
+export async function setCentralProductActive(productId, active) {
+  const session = getAdminSession();
+  if (!session?.access_token) throw new Error('Volvé a iniciar sesión en CleanSur');
+  const response = await fetch(STAYCLEAN_SUPABASE_URL + '/rest/v1/rpc/stayclean_staff_set_product_active', {
+    method:'POST',
+    headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify({p_product_id:productId,p_active:active})
+  });
+  const data = await response.json().catch(()=>({}));
+  if (!response.ok) throw Error(data.message || 'No se pudo cambiar el estado del producto');
+  return data;
+}

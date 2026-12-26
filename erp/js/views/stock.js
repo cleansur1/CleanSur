@@ -102,7 +102,7 @@ export const StockView = {
                     return `
                       <tr class="hover:bg-slate-50 transition">
                         <td class="py-2.5 px-3 font-mono font-bold text-slate-700">${p.sku}</td>
-                        <td class="py-2.5 px-3 font-medium text-slate-900">${p.name}</td>
+                        <td class="py-2.5 px-3 font-medium text-slate-900">${p.name} ${p.active === false ? '<span class="ml-1 rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Archivado</span>' : ''}</td>
                         <td class="py-2.5 px-3 text-center font-bold ${p.current_stock <= 0 ? 'text-rose-600' : p.current_stock <= p.min_stock ? 'text-amber-600' : 'text-emerald-700'}">
                           ${p.current_stock} ${p.sale_unit}
                         </td>
