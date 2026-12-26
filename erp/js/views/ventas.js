@@ -56,7 +56,7 @@ export const VentasView = {
             && (!row.payment_status || row.payment_status === 'PENDIENTE');
           return `<article data-archive-row ${isCancelled(row.status) ? `data-archive-id="${esc(row.number)}"` : ''} class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 py-3">
             <div><strong>${esc(row.number)} · ${esc(row.customer)}</strong>
-              <p class="text-xs text-slate-600">${esc(row.channel)} · ${Formatter.money(Number(row.total))} · <span class="rounded px-2 py-0.5 font-semibold ${statusColor(row.status)}">${esc(row.status)}</span> · ${esc(row.sale_date || '')} ${paymentBadge}</p>
+              <p class="text-xs text-slate-600">${esc(row.is_sale && String(row.number).startsWith('VT-')?'Pedido convertido':row.channel)} · ${Formatter.money(Number(row.total))} · <span class="rounded px-2 py-0.5 font-semibold ${statusColor(row.status)}">${esc(row.status)}</span> · ${esc(row.sale_date || '')} ${paymentBadge}</p>
               ${row.external_payment ? '<p class="text-xs text-slate-500">Pago gestionado por su circuito original</p>' : ''}
               ${completed && isPending(row) ? '<p class="text-xs text-orange-800">Adeuda '+Formatter.money(Number(row.total))+(row.payment_revision===0?' · Estado histórico a verificar':'')+'</p>' : ''}
             </div>
@@ -189,7 +189,7 @@ export const VentasView = {
             <h1 class="text-2xl font-bold">Ventas</h1>
             <button type="button" data-new-sale class="rounded-lg bg-emerald-700 px-4 py-2 text-white">Nueva venta</button>
           </header>
-          <details data-order-preparation open class="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4"><summary class="cursor-pointer font-bold">Pedidos en preparación</summary><div class="mt-4" data-local-orders></div></details>
+          <details data-order-preparation ${params.action==='pending'?'':'open'} class="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4"><summary class="cursor-pointer font-bold">Pedidos en preparación</summary><div class="mt-4" data-local-orders></div></details>
           <div data-sales-history><p>Cargando ventas y pedidos…</p></div>
           ${!window.app.centralReadOnly && sales.length ? '<details class="rounded-xl border border-slate-200 bg-white p-4"><summary class="cursor-pointer font-bold">Ventas anteriores de este dispositivo</summary><div class="mt-4" data-local-sales></div></details>' : ''}
         </section>`;

@@ -3,7 +3,7 @@
 
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
-import { financialTotals } from '../sale_payment.js?v=1';
+import { financialTotals,isPending } from '../sale_payment.js?v=1';
 
 let chartVentasDia = null;
 let chartCategorias = null;
@@ -44,6 +44,13 @@ export const DashboardView = {
     const sales = (db.getSales() || []).filter(s => s.status === 'COMPLETADA')
       .sort((left, right) => String(right.date).localeCompare(String(left.date)));
     const receivable=financialTotals(sales);
+    const pendingByCustomer=new Map();
+    for(const sale of sales.filter(isPending)){
+      const key=sale.customer_id||'sale:'+sale.id;
+      const entry=pendingByCustomer.get(key)||{name:sale.customer_name||'Sin cliente identificado',total:0};
+      entry.total+=Number(sale.total)||0;pendingByCustomer.set(key,entry);
+    }
+    const debtors=[...pendingByCustomer.values()].sort((a,b)=>b.total-a.total);
     const productsById = new Map(products.map(product => [product.id, product]));
     const profits = new Map(sales.map(sale => [sale, saleProfit(sale, productsById)]));
     const measured = [...profits.values()].filter(Boolean);
@@ -228,7 +235,7 @@ export const DashboardView = {
               <h2 class="text-base font-bold text-slate-800">Panel de Alertas y Atención Inmediata</h2>
             </div>
             <span class="text-xs px-2.5 py-1 bg-amber-50 text-amber-700 font-semibold rounded-full border border-amber-200">
-              ${metrics.lowStockProducts.length + metrics.outOfStockProducts.length + metrics.lowMarginProducts.length + metrics.overdueReceivables.length} Alertas activas
+              ${metrics.lowStockProducts.length + metrics.outOfStockProducts.length + metrics.lowMarginProducts.length + debtors.length} Alertas activas
             </span>
           </div>
 
@@ -268,16 +275,16 @@ export const DashboardView = {
             <div class="p-3.5 rounded-lg border border-indigo-200 bg-indigo-50/50">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-indigo-900">Cuentas por Cobrar</span>
-                <span class="text-xs font-bold px-2 py-0.5 rounded bg-indigo-200 text-indigo-900">${metrics.overdueReceivables.length}</span>
+                <span class="text-xs font-bold px-2 py-0.5 rounded bg-indigo-200 text-indigo-900">${debtors.length}</span>
               </div>
-              <p class="text-xs text-slate-600 mt-1">Clientes comerciales con saldos pendientes.</p>
+              <p class="text-xs text-slate-600 mt-1">Clientes con ventas pendientes según el estado registrado.</p>
               <div class="mt-2.5 space-y-1 max-h-24 overflow-y-auto text-[11px]">
-                ${metrics.overdueReceivables.map(c => `
+                ${debtors.map(c => `
                   <div class="flex items-center justify-between text-slate-700">
                     <span class="truncate max-w-[140px]">${escapeHtml(c.name)}</span>
-                    <span class="font-bold text-indigo-700">${Formatter.money(c.current_balance)}</span>
+                    <span class="font-bold text-indigo-700">${Formatter.money(c.total)}</span>
                   </div>
-                `).join('') || '<span class="text-slate-400 italic">No hay cuentas pendientes</span>'}
+                `).join('') || '<span class="text-slate-400 italic">No hay ventas pendientes</span>'}
               </div>
             </div>
 
