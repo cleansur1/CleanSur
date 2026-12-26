@@ -1165,10 +1165,10 @@ class TiendaStandaloneApp {
             <select id="assistedCustomer" class="w-full border rounded-lg p-3"><option value="">Seleccioná un cliente</option></select>
             <button type="button" id="assistedNewToggle" class="text-sm font-bold text-blue-700 underline">Mostrar / ocultar formulario de cliente nuevo</button>
             <div id="assistedNewForm" class="space-y-2 p-3 rounded-lg bg-slate-50">
-              <input id="assistedNewName" class="w-full border rounded-lg p-2" placeholder="Nombre y apellido / comercio" />
-              <input id="assistedNewDni" class="w-full border rounded-lg p-2" inputmode="numeric" placeholder="DNI (solo números)" />\n              <input id="assistedNewPhone" class="w-full border rounded-lg p-2" placeholder="Teléfono WhatsApp" />
-              <input id="assistedNewAddress" class="w-full border rounded-lg p-2" placeholder="Dirección de entrega" />
-              <select id="assistedNewCity" class="w-full border rounded-lg p-2"><option value="Caviahue">Caviahue</option><option value="Copahue">Copahue</option></select>
+              <input id="assistedNewName" class="w-full border rounded-lg p-2" required maxlength="200" placeholder="Nombre / comercio (obligatorio)" />
+              <input id="assistedNewDni" class="w-full border rounded-lg p-2" inputmode="numeric" maxlength="13" placeholder="DNI (opcional)" />\n              <input id="assistedNewPhone" class="w-full border rounded-lg p-2" maxlength="50" placeholder="Teléfono WhatsApp (opcional)" />
+              <input id="assistedNewAddress" class="w-full border rounded-lg p-2" maxlength="500" placeholder="Dirección de entrega (opcional)" />
+              <select id="assistedNewCity" aria-label="Localidad (opcional)" class="w-full border rounded-lg p-2"><option value="">Localidad (opcional)</option><option value="Caviahue">Caviahue</option><option value="Copahue">Copahue</option></select>
               <input id="assistedNewEmail" class="w-full border rounded-lg p-2" placeholder="Correo (opcional)" />
               <button id="assistedCreateCustomer" type="button" class="w-full bg-blue-700 text-white rounded-lg p-2 font-bold">Guardar cliente y seleccionarlo</button>
             </div>
@@ -1204,14 +1204,18 @@ class TiendaStandaloneApp {
     if(!modal)return;
     const error=modal.querySelector('#assistedError');
     const button=modal.querySelector('#assistedCreateCustomer');
+    const name=modal.querySelector('#assistedNewName').value.trim();
+    error.textContent='';
+    if(!name){error.textContent='Ingresá el nombre del cliente.';modal.querySelector('#assistedNewName').focus();return;}
     button.disabled=true;
     try {
       const id=await staycleanCustomerRpc('stayclean_staff_assisted_create_customer',{
-        p_name:modal.querySelector('#assistedNewName').value.trim(),
-        p_phone:modal.querySelector('#assistedNewPhone').value.trim(),
-        p_address:modal.querySelector('#assistedNewAddress').value.trim(),
-        p_city:modal.querySelector('#assistedNewCity').value,
-        p_email:modal.querySelector('#assistedNewEmail').value.trim()
+        p_name:name,
+        p_phone:modal.querySelector('#assistedNewPhone').value.trim() || null,
+        p_address:modal.querySelector('#assistedNewAddress').value.trim() || null,
+        p_city:modal.querySelector('#assistedNewCity').value || null,
+        p_email:modal.querySelector('#assistedNewEmail').value.trim() || null,
+        p_dni:modal.querySelector('#assistedNewDni').value.trim() || null
       });
       modal.querySelector('#assistedSearch').value='';
       await this.searchAssistedCustomers();
@@ -1245,7 +1249,7 @@ class TiendaStandaloneApp {
       this.assistedPrices = null;
       modal.querySelector('#assistedConfirm').disabled = true;
       modal.querySelector('#assistedOrderTotal').textContent = '';
-      modal.querySelector('#assistedCustomerInfo').textContent = this.assistedCustomers.length ? '' : 'No hay clientes que coincidan. Crealo desde ERP → Clientes.';
+      modal.querySelector('#assistedCustomerInfo').textContent = this.assistedCustomers.length ? '' : 'No hay clientes que coincidan. Podés crearlo aquí.';
     } catch (e) { select.innerHTML='<option value="">Error al buscar</option>';error.textContent=e.message; }
   }
 
@@ -1260,10 +1264,6 @@ class TiendaStandaloneApp {
     modal.querySelector('#assistedOrderTotal').textContent='';
     if (!c) return;
     modal.querySelector('#assistedCustomerInfo').textContent=`Entrega: ${c.address||'Sin dirección'}, ${c.city||'Sin localidad'} · ${c.cost_price_list_enabled?'Lista al costo':'Precio de venta'}`;
-    if (!c.phone || !c.address || !['Caviahue','Copahue'].includes(c.city)) {
-      modal.querySelector('#assistedError').textContent='Completá teléfono, dirección y localidad del cliente desde ERP → Clientes antes de confirmar.';
-      return;
-    }
     try {
       const prices=await staycleanCustomerRpc('stayclean_staff_assisted_prices',{p_customer_id:c.id,p_product_ids:this.cart.map(item=>item.id)});
       if(this.assistedCustomer!==c) return;
