@@ -3,6 +3,7 @@
 
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
+import { financialTotals } from '../sale_payment.js?v=1';
 
 let chartVentasDia = null;
 let chartCategorias = null;
@@ -42,6 +43,7 @@ export const DashboardView = {
     const products = db.getProducts() || [];
     const sales = (db.getSales() || []).filter(s => s.status === 'COMPLETADA')
       .sort((left, right) => String(right.date).localeCompare(String(left.date)));
+    const receivable=financialTotals(sales);
     const productsById = new Map(products.map(product => [product.id, product]));
     const profits = new Map(sales.map(sale => [sale, saleProfit(sale, productsById)]));
     const measured = [...profits.values()].filter(Boolean);
@@ -182,15 +184,18 @@ export const DashboardView = {
           </div>
 
           <!-- Cuentas por Cobrar -->
-          <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-center gap-3">
+          <button type="button" onclick="window.app.navigate('ventas', {action:'pending'})" class="text-left bg-slate-50 hover:bg-orange-50 p-3.5 rounded-xl border border-slate-200 flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
               <i data-lucide="users" class="w-5 h-5"></i>
             </div>
             <div>
               <div class="text-xs text-slate-500 font-medium">Cuentas por Cobrar</div>
-              <div class="text-base font-bold text-amber-700">${Formatter.money(metrics.accountsReceivable)}</div>
+              <div class="text-base font-bold text-amber-700">${Formatter.money(receivable.pending)}</div>
+              <div class="text-xs text-slate-600">${receivable.pendingCount} ventas · ${receivable.customers} clientes</div>
+              ${receivable.legacyPending?'<div class="text-xs text-amber-700">'+receivable.legacyPending+' estados históricos a verificar</div>':''}
+              ${receivable.unidentified?'<div class="text-xs text-amber-700">'+receivable.unidentified+' ventas sin cliente vinculado</div>':''}
             </div>
-          </div>
+          </button>
 
           <!-- Ticket Promedio -->
           <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-center gap-3">
@@ -622,3 +627,4 @@ export const DashboardView = {
     }
   }
 };
+

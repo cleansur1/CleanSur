@@ -6,8 +6,8 @@ import { Formatter } from './models.js';
 import { db } from './db.js';
 import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } from './supabase_admin.js';
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
-import { DashboardView } from './views/dashboard.js?v=profit-sales-1';
-import { VentasView } from './views/ventas.js?v=combo-stock-2';
+import { DashboardView } from './views/dashboard.js?v=receivables-1';
+import { VentasView } from './views/ventas.js?v=receivables-1';
 import { ComprasView } from './views/compras.js?v=invoice-dialogs-1';
 import { ProductosView } from './views/productos.js?v=combo-stock-2';
 import { StockView } from './views/stock.js?v=combo-stock-2';
@@ -19,12 +19,12 @@ import { ReposicionView } from './views/reposicion.js?v=6.0';
 import { EstacionalidadView } from './views/estacionalidad.js?v=6.0';
 import { GastosView } from './views/gastos.js?v=6.0';
 import { OrdenesCompraView } from './views/ordenes_compra.js?v=commercial-presentations-1';
-import { ReportesView } from './views/reportes.js?v=6.0';
+import { ReportesView } from './views/reportes.js?v=receivables-1';
 import { AuditoriaView } from './views/auditoria.js?v=6.0';
 import { ConfiguracionView } from './views/configuracion.js?v=6.0';
 import { UsuariosView } from './views/usuarios.js?v=6.1';
 import { OcrFacturasView } from './views/ocr_facturas.js?v=invoice-dialogs-1';
-import { CajaView } from './views/caja.js?v=6.1';
+import { CajaView } from './views/caja.js?v=receivables-1';
 import { ArcaView } from './views/arca.js?v=fiscal-dialogs-1';
 import { TiendaView } from './views/tienda.js?v=promo-stock-1';
 
@@ -570,3 +570,4 @@ function boot() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+

@@ -2,6 +2,7 @@
 // Limpieza Caviahue ERP
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
+import { financialTotals } from '../sale_payment.js?v=1';
 
 let filterState = {
   productId: 'ALL',
@@ -19,10 +20,7 @@ export const ReportesView = {
     const allSales = db.getSales().filter(s => s.status === 'COMPLETADA');
 
     // Filtrar ventas por las variables seleccionadas
-    const filteredSales = allSales.filter(s => {
-      // Filtro fecha
-      if (filterState.dateFrom && s.date < filterState.dateFrom) return false;
-      if (filterState.dateTo && s.date > filterState.dateTo) return false;
+    const scopeSales = allSales.filter(s => {
 
       // Filtro cliente
       if (filterState.customerId !== 'ALL' && s.customer_id !== filterState.customerId) return false;
@@ -45,7 +43,10 @@ export const ReportesView = {
       return true;
     });
 
-    // Calcular "Top Artículos Vendidos" sobre las ventas filtradas
+    const filteredSales=scopeSales.filter(s=>(!filterState.dateFrom||s.date>=filterState.dateFrom)&&(!filterState.dateTo||s.date<=filterState.dateTo));
+    const finance=financialTotals(scopeSales,filterState.dateFrom,filterState.dateTo);
+    const outstanding=financialTotals(scopeSales);
+    // Calcular "Top Artículos Vendidos"  sobre las ventas filtradas
     const productSalesMap = {};
     filteredSales.forEach(s => {
       (s.items || []).forEach(it => {
@@ -86,7 +87,7 @@ export const ReportesView = {
     }).sort((a, b) => b.unitsSold - a.unitsSold);
 
     // Métricas del filtro actual
-    const totalRevenueFiltered = filteredSales.reduce((s, it) => s + (it.total || 0), 0);
+    const totalRevenueFiltered = finance.sales;
     const totalCostFiltered = filteredSales.reduce((s, it) => s + (it.total_cost || 0), 0);
     const totalProfitFiltered = totalRevenueFiltered - totalCostFiltered;
     const avgMarginFiltered = totalRevenueFiltered > 0 ? (totalProfitFiltered / totalRevenueFiltered) * 100 : 0;
@@ -98,6 +99,14 @@ export const ReportesView = {
 
     container.innerHTML = `
       <div class="space-y-6 animate-fade-in max-w-7xl mx-auto">
+        <section class="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 class="font-bold mb-2">Ventas y cobros</h2>
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-sm">
+          ${[['Ventas del período',finance.sales],['Ventas cobradas',finance.paid],['Ventas pendientes',finance.pending],['Cobros del período (todos los medios)',finance.received],['Cuentas por cobrar (saldo total)',outstanding.pending]].map(([label,amount])=>`<div class="rounded-lg bg-slate-50 p-3"><div class="text-xs text-slate-500">${label}</div><strong>${Formatter.money(amount)}</strong></div>`).join('')}
+          </div>
+          <p class="text-xs text-slate-500 mt-2">Ventas por fecha original; cobros por fecha efectiva. Los pagos históricos sin fecha usan la fecha de venta. ${outstanding.legacyPending} pendientes históricos requieren revisión.</p>
+          ${finance.unknown?'<p class="text-xs text-amber-700">Ventas sin estado verificable: '+Formatter.money(finance.unknown)+'</p>':''}
+        </section>
         <!-- Encabezado -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <div>
@@ -311,3 +320,4 @@ export const ReportesView = {
     };
   }
 };
+

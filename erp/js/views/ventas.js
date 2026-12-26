@@ -12,6 +12,8 @@ import { db } from '../db.js';
 import { getAdminSession } from '../supabase_admin.js';
 import { Formatter } from '../models.js';
 import { PedidosView } from './pedidos.js?v=transfer-accreditation-1';
+import { isPaid,isPending,paymentDateToday } from '../sale_payment.js?v=1';
+import { readCentral,readCentralDashboard } from '../supabase_erp_adapter.js';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
 let cartItems = [];
@@ -22,7 +24,7 @@ let paymentMethod = 'Efectivo';
 let saleNotes = '';
 
 export const VentasView = {
-  async renderSalesHistory(container) {
+  async renderSalesHistory(container, filter='all') {
     const {STAYCLEAN_SUPABASE_URL,STAYCLEAN_PUBLISHABLE_KEY}=await import('../supabase_public.js');
     const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const token = getAdminSession()?.access_token;
@@ -44,21 +46,32 @@ export const VentasView = {
           .map(order => order.order_number));
         const cards = rows.map((row, index) => {
           if (preparing.has(row.number)) return '';
-          const editable = (row.channel === 'Tienda online' || String(row.number).startsWith('VT-PED-'))
+          if (filter==='pending' && (!row.is_sale || !isPending(row) || row.status!=='COMPLETADA')) return '';
+          if (filter==='paid' && (!row.is_sale || !isPaid(row) || row.status!=='COMPLETADA')) return '';
+          const completed=row.is_sale && row.status==='COMPLETADA';
+          const paymentBadge=completed ? isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
+          const paymentActions=completed && !row.external_payment ? [['payment','Editar venta','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
+          const editable = !row.is_sale && (row.channel === 'Tienda online' || String(row.number).startsWith('VT-PED-'))
             && !row.fiscal_reference && !['CANCELADO', 'ANULADA'].includes(row.status)
             && (!row.payment_status || row.payment_status === 'PENDIENTE');
           return `<article data-archive-row ${isCancelled(row.status) ? `data-archive-id="${esc(row.number)}"` : ''} class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 py-3">
             <div><strong>${esc(row.number)} · ${esc(row.customer)}</strong>
-              <p class="text-xs text-slate-600">${esc(row.channel)} · ${Formatter.money(Number(row.total))} · <span class="rounded px-2 py-0.5 font-semibold ${statusColor(row.status)}">${esc(row.status)}</span></p>
+              <p class="text-xs text-slate-600">${esc(row.channel)} · ${Formatter.money(Number(row.total))} · <span class="rounded px-2 py-0.5 font-semibold ${statusColor(row.status)}">${esc(row.status)}</span> · ${esc(row.sale_date || '')} ${paymentBadge}</p>
+              ${row.external_payment ? '<p class="text-xs text-slate-500">Pago gestionado por su circuito original</p>' : ''}
+              ${completed && isPending(row) ? '<p class="text-xs text-orange-800">Adeuda '+Formatter.money(Number(row.total))+(row.payment_revision===0?' · Estado histórico a verificar':'')+'</p>' : ''}
             </div>
-            <div class="flex gap-2" data-archive-actions>
-              ${(editable ? [['view','Ver','eye'],['edit','Editar','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(String(row.number).startsWith('POS-') && !row.fiscal_reference && row.status==='COMPLETADA' && row.payment_status==='PENDIENTE' ? [['void','Anular venta','trash-2']] : [])]).map(([action,label,icon]) =>
-                `<button type="button" data-history-action="${action}" data-history-row="${index}" aria-label="${label}" title="${label}" class="rounded-lg border p-2 text-[#0E3A6B] hover:bg-sky-50"><i data-lucide="${icon}" class="h-4 w-4"></i></button>`).join('')}
+            <div class="flex flex-wrap gap-2" data-archive-actions>
+              ${[...paymentActions,...(editable ? [['view','Ver','eye'],['edit','Editar pedido','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(completed && !row.external_payment && !row.fiscal_reference && isPending(row) && /^(POS-|VT-)/.test(row.number) ? [['void','Anular venta','trash-2']] : [])])].map(([action,label,icon]) =>
+                `<button type="button" data-history-action="${action}" data-history-row="${index}" aria-label="${label}" title="${label}" class="rounded-lg border p-2 text-[#0E3A6B] hover:bg-sky-50 flex items-center gap-1"><i data-lucide="${icon}" class="h-4 w-4"></i>${['payment','collect'].includes(action)?label:''}</button>`).join('')}
             </div>
           </article>`;
         }).join('');
         container.innerHTML = '<section class="rounded-xl border border-slate-200 bg-white p-5"><h2 class="mb-2 font-bold">Historial de ventas y pedidos cerrados</h2>' +
-          (cards || '<p>Todavía no hay ventas o pedidos registrados.</p>') + '</section>';
+          '<label class="block my-3 text-sm">Estado de pago <select data-payment-filter class="rounded-lg border p-2"><option value="all">Todas</option><option value="paid">Pagadas</option><option value="pending">Pendientes de pago</option></select></label>' +
+          (cards || '<p>No hay ventas para este filtro.</p>') + '</section>';
+        const selector=container.querySelector('[data-payment-filter]');
+        selector.value=filter;
+        selector.onchange=()=>this.renderSalesHistory(container,selector.value);
         bindArchive(container, 'sales');
         window.lucide?.createIcons();
         for (const button of container.querySelectorAll('[data-history-action]')) {
@@ -69,7 +82,8 @@ export const VentasView = {
               const detail = document.createElement('div');
               const items = Array.isArray(row.items) ? row.items : [];
               detail.innerHTML = `<p>${esc(row.customer)} · ${Formatter.date(row.created_at)}</p>
-                <p>${esc(row.payment_method)} · ${esc(row.payment_status || row.status)}</p>
+                <p>${esc(row.payment_method || 'Sin medio de cobro')} · ${esc(row.payment_status || row.status)}</p>
+                ${row.paid_on ? '<p>Fecha de cobro: '+esc(row.paid_on)+'</p>' : ''}
                 <ul class="my-3 space-y-1 border-y py-3">${items.map(item =>
                   `<li>${esc(item.quantity)} × ${esc(item.product_name || item.name || item.product_id)}
                     ${item.unit_price == null ? '' : ' · ' + Formatter.money(Number(item.unit_price)) + ' por unidad'}</li>`).join('')}</ul>
@@ -81,6 +95,39 @@ export const VentasView = {
                   window.app.showNotification('No se pudo marcar el pedido como revisado.', 'error'));
               }
               await opened;
+              return;
+            }
+            if (action==='payment'||action==='collect') {
+              button.disabled=true;
+              try {
+                const form=document.createElement('div');
+                const methods=['Efectivo','Efectivo contra entrega','Transferencia','Transferencia Bancaria','Débito','Crédito','Tarjeta','Mercado Pago','Otro'];
+                form.innerHTML=`<p>Importe: <strong>${Formatter.money(Number(row.total))}</strong> · Venta del ${esc(row.sale_date)}</p>
+                  <label class="block">Estado <select data-state class="block w-full rounded-lg border p-2"><option value="PAGADO">Pagado</option><option value="PENDIENTE">Pendiente de pago</option></select></label>
+                  <div data-fields class="space-y-2"><label class="block">Medio de cobro<select data-method class="block w-full rounded-lg border p-2"><option value="">Elegí el medio real</option>${methods.map(m=>`<option>${m}</option>`).join('')}</select></label>
+                  <label class="block">Fecha efectiva de cobro<input type="date" data-date class="block w-full rounded-lg border p-2"></label></div>
+                  ${row.customer_id?'':'<label data-customer-field class="block">Cliente registrado<select data-customer class="block w-full rounded-lg border p-2"><option value="">Elegí un cliente</option>'+db.getCustomers().filter(c=>c.active!==false).map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select></label>'}
+                  <label class="block">Observación<textarea data-note rows="2" maxlength="1000" class="block w-full rounded-lg border p-2"></textarea></label>
+                  ${row.payment_revision===0?'<p class="text-xs text-amber-800">Estado histórico: verificá el cobro real antes de guardarlo.</p>':''}`;
+                const state=form.querySelector('[data-state]'),method=form.querySelector('[data-method]'),date=form.querySelector('[data-date]'),customer=form.querySelector('[data-customer]');
+                state.value=action==='collect'||isPaid(row)?'PAGADO':'PENDIENTE';
+                if(action==='collect') state.disabled=true;
+                method.value=methods.includes(row.payment_method)?row.payment_method:'';
+                date.value=row.paid_on || (isPaid(row)?row.sale_date:paymentDateToday());
+                date.min=row.sale_date;date.max=paymentDateToday();
+                const sync=()=>{const paid=state.value==='PAGADO';form.querySelector('[data-fields]').hidden=!paid;method.required=paid;date.required=paid;if(customer)customer.required=!paid;};
+                state.onchange=sync;sync();
+                const accepted=await salesDialog(action==='collect'?'Registrar cobro '+row.number:'Editar venta '+row.number,form,'Guardar');
+                if(!accepted)return;
+                const response=await fetch(STAYCLEAN_SUPABASE_URL+'/rest/v1/rpc/cleansur_edit_sale_payment',{
+                  method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},
+                  body:JSON.stringify({p_number:row.number,p_expected_revision:row.payment_revision,p_expected_status:row.payment_status,p_status:state.value,p_method:state.value==='PAGADO'?method.value:null,p_paid_on:state.value==='PAGADO'?date.value:null,p_customer_id:customer?.value||null,p_note:form.querySelector('[data-note]').value,p_collect:action==='collect'})
+                });
+                if(!response.ok)throw Error((await response.json()).message||'No se pudo guardar');
+                window.app.showNotification('Estado de pago actualizado','success');
+                await this.refreshCentralSales();
+                await this.renderSalesHistory(container,filter);
+              }catch(error){await salesDialog('No se pudo guardar',error.message);}finally{button.disabled=false;}
               return;
             }
             const methods = ['Efectivo contra entrega','Transferencia Bancaria','Cuenta Corriente','Mercado Pago'];
@@ -104,8 +151,8 @@ export const VentasView = {
                 body: JSON.stringify({ p_number: row.number, p_action: action, p_method: field ? result : null })
               });
               if (!response.ok) throw Error((await response.json()).message || 'No se pudo guardar.');
-              if (action === 'void') location.reload();
-              else await this.renderSalesHistory(container);
+              if (action === 'void') await this.refreshCentralSales();
+              await this.renderSalesHistory(container,filter);
             } catch (error) {
               await salesDialog('No se pudo guardar', error.message);
             }
@@ -116,6 +163,15 @@ export const VentasView = {
       container.querySelector('[role="alert"]').textContent = error.message;
       container.querySelector('[data-retry-sales]').onclick = () => this.renderSalesHistory(container);
     }
+  },
+  async refreshCentralSales() {
+    if(!window.app.centralReadOnly)return;
+    try {
+      for(const name of ['sales','orders','products','inventory_movements','audit_log']) {
+        db.centralSetTable(name,await readCentral(name,{order:'id.asc',limit:10000}));
+      }
+      window.app.centralDashboard=await readCentralDashboard();
+    }catch(error){window.app.showNotification('Cambio guardado. Recargá para actualizar los datos.', 'error');}
   },
   render(container, params = {}) {
     const isNew = params.action === 'new';
@@ -141,7 +197,7 @@ export const VentasView = {
       const localSales = container.querySelector('[data-local-sales]');
       if (localSales) this.renderSalesList(localSales, sales);
       PedidosView.render(container.querySelector('[data-local-orders]'));
-      this.renderSalesHistory(container.querySelector('[data-sales-history]'));
+      this.renderSalesHistory(container.querySelector('[data-sales-history]'),params.action==='pending'?'pending':'all');
       if (params.action === 'prepare') {
         const preparation = container.querySelector('[data-order-preparation]');
         requestAnimationFrame(() => preparation.scrollIntoView({ block: 'start' }));
@@ -405,7 +461,9 @@ export const VentasView = {
                   <option value="Débito">Tarjeta Débito</option>
                   <option value="Crédito">Tarjeta Crédito</option>
                   <option value="Cuenta Corriente">Cuenta Corriente (A plazo)</option>
+                  <option value="Mercado Pago">Mercado Pago</option>
                   <option value="Otro">Otro</option>
+                  <option value="Pendiente de pago">Pendiente de pago</option>
                 </select>
               </div>
 
@@ -736,6 +794,8 @@ window.ventasModule = {
     const payMethod = document.getElementById('posPaymentMethod')?.value || 'Efectivo';
     const notes = document.getElementById('posNotes')?.value || '';
 
+    if(payMethod==='Pendiente de pago'&&!selectedCustomer){alert('Seleccioná un cliente registrado para dejar la venta pendiente.');return;}
+    if(this.savingSale)return;
     // Validar límite de crédito si es en Cuenta Corriente
     if (payMethod === 'Cuenta Corriente') {
       if (!selectedCustomer) {
@@ -748,6 +808,7 @@ window.ventasModule = {
       }
     }
 
+    this.savingSale=true;
     try {
       if (discountPct !== 0) throw Error('Los descuentos requieren validación y todavía no están habilitados en la venta central.');
       const {STAYCLEAN_SUPABASE_URL,STAYCLEAN_PUBLISHABLE_KEY}=await import('../supabase_public.js');
@@ -759,9 +820,10 @@ window.ventasModule = {
       if (!response.ok||!sale.success) throw Error(sale.message||'No se pudo registrar la venta');
       this.pendingPosId=null;
       cartItems=[];selectedCustomer=null;discountPct=0;
-      window.app.showNotification('Venta central confirmada. Stock descontado en Supabase.', 'success');
+      window.app.showNotification(payMethod==='Pendiente de pago'?'Venta pendiente de pago registrada. Stock descontado.':'Venta central confirmada. Stock descontado en Supabase.', 'success');
+      await this.refreshCentralSales();
       window.app.navigate('ventas');
-    } catch(e) {alert('No se registró la venta: '+e.message);}
+    } catch(e) {alert('No se registró la venta: '+e.message);} finally {this.savingSale=false;}
 
   },
 
@@ -847,3 +909,4 @@ window.ventasModule = {
     }
   }
 };
+

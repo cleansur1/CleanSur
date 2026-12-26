@@ -30,7 +30,7 @@ export async function renderCentralCash(container) {
           <p class="text-sm">${Formatter.date(data.date)} · ${open ? 'Abierta' : register ? 'Cerrada' : 'Pendiente de apertura'}</p>
         </header>
         <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          ${[['Fondo inicial',register?.initial_cash],['Ventas cobradas en efectivo',data.cash_sales],['Gastos en efectivo',data.cash_expenses],['Efectivo esperado',data.expected]].map(([label,value]) =>
+          ${[['Fondo inicial',register?.initial_cash],['Cobros en efectivo',data.cash_sales],['Gastos en efectivo',data.cash_expenses],['Efectivo esperado',data.expected]].map(([label,value]) =>
             `<div class="rounded-lg bg-slate-50 p-3"><dt class="text-sm">${label}</dt><dd class="font-bold">${money(value)}</dd></div>`).join('')}
         </dl>
         ${open || !register ? `<button type="button" data-cash-action class="rounded-lg bg-[#0E3A6B] px-4 py-2 font-bold text-white">${open ? 'Cerrar caja y registrar arqueo' : 'Abrir caja'}</button>` : ''}
@@ -60,3 +60,4 @@ export async function renderCentralCash(container) {
     container.textContent = error.message;
   }
 }
+

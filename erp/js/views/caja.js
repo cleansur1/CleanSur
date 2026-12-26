@@ -1,6 +1,6 @@
 // Módulo de Caja Diaria, Arqueo Obligatorio & Cierre con Lote ARCA
 // Limpieza Caviahue ERP
-import { renderCentralCash } from './caja_central.js';
+import { renderCentralCash } from './caja_central.js?v=receivables-1';
 import { db } from '../db.js';
 import { Formatters } from '../models.js';
 
@@ -389,3 +389,4 @@ export const CajaView = {
     };
   }
 };
+
