@@ -1209,7 +1209,7 @@ class TiendaStandaloneApp {
     if(!name){error.textContent='Ingresá el nombre del cliente.';modal.querySelector('#assistedNewName').focus();return;}
     button.disabled=true;
     try {
-      const id=await staycleanCustomerRpc('stayclean_staff_assisted_create_customer',{
+      const id=await staycleanCustomerRpc('stayclean_staff_assisted_create_customer_with_dni',{
         p_name:name,
         p_phone:modal.querySelector('#assistedNewPhone').value.trim() || null,
         p_address:modal.querySelector('#assistedNewAddress').value.trim() || null,
