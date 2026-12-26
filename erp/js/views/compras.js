@@ -425,7 +425,10 @@ export const ComprasView = {
             <!-- Datos del Comprobante -->
             <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               <div>
-                <label class="block font-bold text-slate-700 mb-1">Proveedor</label>
+                <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
+                  <label for="purchaseSupplierSelect" class="block font-bold text-slate-700">Proveedor</label>
+                  <button id="openPurchaseNewSupplier" type="button" class="font-semibold text-blue-600 hover:text-blue-800">+ Nuevo proveedor</button>
+                </div>
                 <select id="purchaseSupplierSelect" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
                   <option value="">Seleccionar Proveedor...</option>
                   ${suppliers.map(s => `
@@ -433,6 +436,23 @@ export const ComprasView = {
                   `).join('')}
                 </select>
                 <p id="purchaseSupplierDetails" class="mt-2 text-slate-600"></p>
+                <dialog id="purchaseNewSupplier" class="w-[calc(100%-2rem)] max-w-lg max-h-[90vh] overflow-y-auto rounded-xl p-5 backdrop:bg-slate-900/50">
+                  <form class="space-y-3 text-sm">
+                    <h2 class="text-lg font-bold text-slate-800">Nuevo proveedor</h2>
+                    <label class="block">Nombre / Razón social <input name="name" required minlength="3" maxlength="200" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <label class="block">CUIT <input name="cuit" required inputmode="numeric" placeholder="30-12345678-9" maxlength="20" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <p class="text-xs text-slate-500">El CUIT permite identificar al proveedor y evitar duplicados.</p>
+                    <label class="block">Dirección (opcional) <input name="address" maxlength="200" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <label class="block">Localidad (opcional) <input name="city" maxlength="100" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <label class="block">Teléfono (opcional) <input name="phone" type="tel" maxlength="60" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <label class="block">Email (opcional) <input name="email" type="email" maxlength="200" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <p data-error role="alert" class="text-sm text-rose-700"></p>
+                    <div class="flex justify-end gap-3">
+                      <button type="button" data-close class="rounded-lg border px-3 py-2">Cancelar</button>
+                      <button type="submit" class="rounded-lg bg-blue-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Guardar proveedor</button>
+                    </div>
+                  </form>
+                </dialog>
               </div>
 
               <div>
@@ -597,6 +617,7 @@ export const ComprasView = {
 
     if (window.lucide) window.lucide.createIcons();
     this.attachNewPurchaseEvents(products, suppliers);
+    this.bindNewPurchaseSupplier(container, suppliers);
     this.bindNewPurchaseProduct(container, products);
     if (window.app.centralReadOnly) {
       const search = container.querySelector('#purchaseProductSearch');
@@ -614,6 +635,70 @@ export const ComprasView = {
         }
       }
     }
+  },
+
+  bindNewPurchaseSupplier(container, suppliers) {
+    const dialog = container.querySelector('#purchaseNewSupplier');
+    const form = dialog.querySelector('form');
+    const submit = form.querySelector('[type="submit"]');
+    const close = form.querySelector('[data-close]');
+    const error = form.querySelector('[data-error]');
+    const select = container.querySelector('#purchaseSupplierSelect');
+    const normalizeCuit = value => String(value ?? '').replace(/\D/g, '');
+
+    container.querySelector('#openPurchaseNewSupplier').addEventListener('click', () => {
+      error.textContent = '';
+      dialog.showModal();
+    });
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', event => {
+      if (submit.disabled) event.preventDefault();
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = close.disabled = true;
+      error.textContent = '';
+      try {
+        const data = new FormData(form);
+        const fields = Object.fromEntries(['name', 'cuit', 'address', 'city', 'phone', 'email']
+          .map(key => [key, String(data.get(key) ?? '').trim()]));
+        fields.cuit = normalizeCuit(fields.cuit);
+        if (fields.name.length < 3 || fields.name.length > 200) throw Error('Ingresá el nombre o razón social (3 a 200 caracteres).');
+        if (fields.cuit.length !== 11) throw Error('Ingresá un CUIT de 11 dígitos.');
+        let supplier = db.getSuppliers().find(row => normalizeCuit(row.cuit) === fields.cuit);
+        if (window.app.centralReadOnly) {
+          const result = await this.callPurchaseRpc('stayclean_staff_register_supplier', {p_supplier: fields});
+          if (!result?.id || !result.name) throw Error('Supabase no confirmó el proveedor.');
+          const current = db.getSuppliers();
+          const cached = current.find(row => row.id === result.id);
+          supplier = result.existing
+            ? {...(cached || {cuit: fields.cuit}), id: result.id, name: result.name}
+            : {...fields, id: result.id, name: result.name, active: true};
+          db.centralSetTable('suppliers', [...current.filter(row => row.id !== supplier.id), supplier]);
+        } else if (!supplier) {
+          supplier = db.saveSupplier({...fields, active: true});
+        }
+        const index = suppliers.findIndex(row => row.id === supplier.id);
+        if (index < 0) suppliers.push(supplier);
+        else suppliers[index] = supplier;
+        if (select.isConnected) {
+          let option = Array.from(select.options).find(row => row.value === supplier.id);
+          if (!option) {
+            option = new Option(supplier.name + (supplier.city ? ' (' + supplier.city + ')' : ''), supplier.id);
+            select.add(option);
+          }
+          select.value = supplier.id;
+          select.dispatchEvent(new Event('change'));
+        }
+        dialog.close();
+        form.reset();
+      } catch (failure) {
+        error.textContent = failure.message || 'No se pudo guardar el proveedor.';
+      } finally {
+        submit.disabled = close.disabled = false;
+      }
+    });
   },
 
   bindNewPurchaseProduct(container, products) {
