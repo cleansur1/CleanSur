@@ -3,7 +3,7 @@
 
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
-import { financialTotals,isPending } from '../sale_payment.js?v=1';
+import { financialTotals,isPending,isInternalWithdrawal } from '../sale_payment.js?v=withdrawals-1';
 
 let chartVentasDia = null;
 let chartCategorias = null;
@@ -41,9 +41,10 @@ export const DashboardView = {
   render(container) {
     const central = window.app?.centralReadOnly && window.app.centralDashboard;
     const products = db.getProducts() || [];
-    const sales = (db.getSales() || []).filter(s => s.status === 'COMPLETADA')
+    const allSales = (db.getSales() || []).filter(s => s.status === 'COMPLETADA')
       .sort((left, right) => String(right.date).localeCompare(String(left.date)));
-    const receivable=financialTotals(sales);
+    const sales=allSales.filter(s=>!isInternalWithdrawal(s));
+    const receivable=financialTotals(allSales);
     const pendingByCustomer=new Map();
     for(const sale of sales.filter(isPending)){
       const key=sale.customer_id||'sale:'+sale.id;
@@ -58,6 +59,7 @@ export const DashboardView = {
     const estimatedCount = measured.filter(result => result.estimated).length;
     const missingCount = Math.max(sales.length, Number(central?.sales) || 0) - measured.length;
     const metrics = db.getDashboardMetrics();
+    Object.assign(metrics,{totalSales:receivable.sales,orderCount:sales.length,avgTicket:sales.length?receivable.sales/sales.length:0});
     if (central) {
       const totalSales = Number(central.sales_total) || 0;
       const stockValuedSale = products.reduce((sum, product) =>
@@ -204,6 +206,7 @@ export const DashboardView = {
             </div>
           </button>
 
+          <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center"><i data-lucide="package" class="w-5 h-5"></i></div><div><div class="text-xs text-slate-500 font-medium">Retiros de titular · sin cobro</div><div class="text-base font-bold text-indigo-700">${Formatter.money(receivable.withdrawals)}</div><div class="text-xs text-slate-600">${receivable.withdrawalCount} operaciones · valor registrado</div></div></div>
           <!-- Ticket Promedio -->
           <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">

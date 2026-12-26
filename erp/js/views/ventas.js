@@ -12,7 +12,7 @@ import { db } from '../db.js';
 import { getAdminSession } from '../supabase_admin.js';
 import { Formatter } from '../models.js';
 import { PedidosView } from './pedidos.js?v=transfer-accreditation-1';
-import { isPaid,isPending,paymentDateToday } from '../sale_payment.js?v=1';
+import { isPaid,isPending,paymentDateToday,isInternalWithdrawal,INTERNAL_WITHDRAWAL_METHOD } from '../sale_payment.js?v=withdrawals-1';
 import { readCentral,readCentralDashboard } from '../supabase_erp_adapter.js';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
@@ -48,9 +48,10 @@ export const VentasView = {
           if (preparing.has(row.number)) return '';
           if (filter==='pending' && (!row.is_sale || !isPending(row) || row.status!=='COMPLETADA')) return '';
           if (filter==='paid' && (!row.is_sale || !isPaid(row) || row.status!=='COMPLETADA')) return '';
+          if (filter==='withdrawal' && (!row.is_sale || !isInternalWithdrawal(row) || row.status!=='COMPLETADA')) return '';
           const completed=row.is_sale && row.status==='COMPLETADA';
-          const paymentBadge=completed ? isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
-          const paymentActions=completed && !row.external_payment ? [['payment','Editar venta','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
+          const paymentBadge=completed ? isInternalWithdrawal(row) ? '<span class="rounded px-2 py-0.5 bg-indigo-100 text-indigo-800 font-bold">Retiro de titular / Consumo propio · Sin cobro</span>' : isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
+          const paymentActions=completed && !isInternalWithdrawal(row) && !row.external_payment ? [['payment','Editar venta','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
           const editable = !row.is_sale && (row.channel === 'Tienda online' || String(row.number).startsWith('VT-PED-'))
             && !row.fiscal_reference && !['CANCELADO', 'ANULADA'].includes(row.status)
             && (!row.payment_status || row.payment_status === 'PENDIENTE');
@@ -67,7 +68,7 @@ export const VentasView = {
           </article>`;
         }).join('');
         container.innerHTML = '<section class="rounded-xl border border-slate-200 bg-white p-5"><h2 class="mb-2 font-bold">Historial de ventas y pedidos cerrados</h2>' +
-          '<label class="block my-3 text-sm">Estado de pago <select data-payment-filter class="rounded-lg border p-2"><option value="all">Todas</option><option value="paid">Pagadas</option><option value="pending">Pendientes de pago</option></select></label>' +
+          '<label class="block my-3 text-sm">Estado de pago <select data-payment-filter class="rounded-lg border p-2"><option value="all">Todas</option><option value="paid">Pagadas</option><option value="pending">Pendientes de pago</option><option value="withdrawal">Retiros de titular</option></select></label>' +
           (cards || '<p>No hay ventas para este filtro.</p>') + '</section>';
         const selector=container.querySelector('[data-payment-filter]');
         selector.value=filter;
@@ -82,7 +83,7 @@ export const VentasView = {
               const detail = document.createElement('div');
               const items = Array.isArray(row.items) ? row.items : [];
               detail.innerHTML = `<p>${esc(row.customer)} · ${Formatter.date(row.created_at)}</p>
-                <p>${esc(row.payment_method || 'Sin medio de cobro')} · ${esc(row.payment_status || row.status)}</p>
+                <p>${esc(row.payment_method || 'Sin medio de cobro')} · ${esc(isInternalWithdrawal(row)?'No aplica · Sin cobro':row.payment_status || row.status)}</p>
                 ${row.paid_on ? '<p>Fecha de cobro: '+esc(row.paid_on)+'</p>' : ''}
                 <ul class="my-3 space-y-1 border-y py-3">${items.map(item =>
                   `<li>${esc(item.quantity)} × ${esc(item.product_name || item.name || item.product_id)}
@@ -464,6 +465,7 @@ export const VentasView = {
                   <option value="Mercado Pago">Mercado Pago</option>
                   <option value="Otro">Otro</option>
                   <option value="Pendiente de pago">Pendiente de pago</option>
+                  <option value="${INTERNAL_WITHDRAWAL_METHOD}" ${selectedCustomer?.internal_withdrawal_enabled ? '' : 'disabled'}>Retiro de titular / Consumo propio</option>
                 </select>
               </div>
 
@@ -523,6 +525,9 @@ export const VentasView = {
       customerSelect.addEventListener('change', (e) => {
         const custId = e.target.value;
         selectedCustomer = customers.find(c => c.id === custId) || null;
+        const pay=document.getElementById('posPaymentMethod');
+        const withdrawal=pay?.querySelector('option[value="'+INTERNAL_WITHDRAWAL_METHOD+'"]');
+        if(withdrawal){withdrawal.disabled=!selectedCustomer?.internal_withdrawal_enabled;if(withdrawal.disabled&&pay.value===INTERNAL_WITHDRAWAL_METHOD)pay.value='Efectivo';}
         if (selectedCustomer) {
           if (selectedCustomer.price_list_id && priceListSelect) {
             priceListSelect.value = selectedCustomer.price_list_id;
@@ -795,6 +800,7 @@ window.ventasModule = {
     const notes = document.getElementById('posNotes')?.value || '';
 
     if(payMethod==='Pendiente de pago'&&!selectedCustomer){alert('Seleccioná un cliente registrado para dejar la venta pendiente.');return;}
+    if(payMethod===INTERNAL_WITHDRAWAL_METHOD&&!selectedCustomer?.internal_withdrawal_enabled){alert('Seleccioná un cliente habilitado para retiro de titular.');return;}
     if(this.savingSale)return;
     // Validar límite de crédito si es en Cuenta Corriente
     if (payMethod === 'Cuenta Corriente') {
@@ -820,7 +826,7 @@ window.ventasModule = {
       if (!response.ok||!sale.success) throw Error(sale.message||'No se pudo registrar la venta');
       this.pendingPosId=null;
       cartItems=[];selectedCustomer=null;discountPct=0;
-      window.app.showNotification(payMethod==='Pendiente de pago'?'Venta pendiente de pago registrada. Stock descontado.':'Venta central confirmada. Stock descontado en Supabase.', 'success');
+      window.app.showNotification(payMethod===INTERNAL_WITHDRAWAL_METHOD?'Retiro de titular registrado sin cobro. Stock descontado.':payMethod==='Pendiente de pago'?'Venta pendiente de pago registrada. Stock descontado.':'Venta central confirmada. Stock descontado en Supabase.', 'success');
       await this.refreshCentralSales();
       window.app.navigate('ventas');
     } catch(e) {alert('No se registró la venta: '+e.message);} finally {this.savingSale=false;}

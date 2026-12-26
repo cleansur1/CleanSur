@@ -2,7 +2,7 @@
 // Limpieza Caviahue ERP
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
-import { financialTotals } from '../sale_payment.js?v=1';
+import { financialTotals,isInternalWithdrawal } from '../sale_payment.js?v=withdrawals-1';
 
 let filterState = {
   productId: 'ALL',
@@ -43,7 +43,7 @@ export const ReportesView = {
       return true;
     });
 
-    const filteredSales=scopeSales.filter(s=>(!filterState.dateFrom||s.date>=filterState.dateFrom)&&(!filterState.dateTo||s.date<=filterState.dateTo));
+    const filteredSales=scopeSales.filter(s=>!isInternalWithdrawal(s)&&(!filterState.dateFrom||s.date>=filterState.dateFrom)&&(!filterState.dateTo||s.date<=filterState.dateTo));
     const finance=financialTotals(scopeSales,filterState.dateFrom,filterState.dateTo);
     const outstanding=financialTotals(scopeSales);
     // Calcular "Top Artículos Vendidos"  sobre las ventas filtradas
@@ -102,7 +102,7 @@ export const ReportesView = {
         <section class="rounded-xl border border-slate-200 bg-white p-4">
           <h2 class="font-bold mb-2">Ventas y cobros</h2>
           <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-sm">
-          ${[['Ventas del período',finance.sales],['Ventas cobradas',finance.paid],['Ventas pendientes',finance.pending],['Cobros del período (todos los medios)',finance.received],['Cuentas por cobrar (saldo total)',outstanding.pending]].map(([label,amount])=>`<div class="rounded-lg bg-slate-50 p-3"><div class="text-xs text-slate-500">${label}</div><strong>${Formatter.money(amount)}</strong></div>`).join('')}
+          ${[['Ventas del período',finance.sales],['Ventas cobradas',finance.paid],['Ventas pendientes',finance.pending],['Cobros del período (todos los medios)',finance.received],['Cuentas por cobrar (saldo total)',outstanding.pending],['Retiros de titular (sin cobro)',finance.withdrawals]].map(([label,amount])=>`<div class="rounded-lg bg-slate-50 p-3"><div class="text-xs text-slate-500">${label}</div><strong>${Formatter.money(amount)}</strong></div>`).join('')}
           </div>
           <p class="text-xs text-slate-500 mt-2">Ventas por fecha original; cobros por fecha efectiva. Los pagos históricos sin fecha usan la fecha de venta. ${outstanding.legacyPending} pendientes históricos requieren revisión.</p>
           ${finance.unknown?'<p class="text-xs text-amber-700">Ventas sin estado verificable: '+Formatter.money(finance.unknown)+'</p>':''}
