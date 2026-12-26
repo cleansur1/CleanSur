@@ -432,16 +432,16 @@ export const ComprasView = {
                 <select id="purchaseSupplierSelect" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
                   <option value="">Seleccionar Proveedor...</option>
                   ${suppliers.map(s => `
-                    <option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${escapeHtml(s.city)})</option>
+                    <option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}${s.city ? ' (' + escapeHtml(s.city) + ')' : ''}</option>
                   `).join('')}
                 </select>
                 <p id="purchaseSupplierDetails" class="mt-2 text-slate-600"></p>
                 <dialog id="purchaseNewSupplier" class="w-[calc(100%-2rem)] max-w-lg max-h-[90vh] overflow-y-auto rounded-xl p-5 backdrop:bg-slate-900/50">
-                  <form class="space-y-3 text-sm">
+                  <form id="purchaseNewSupplierForm" class="space-y-3 text-sm">
                     <h2 class="text-lg font-bold text-slate-800">Nuevo proveedor</h2>
-                    <label class="block">Nombre / Razón social <input name="name" required minlength="3" maxlength="200" class="block w-full rounded-lg border border-slate-300 p-2"></label>
-                    <label class="block">CUIT <input name="cuit" required inputmode="numeric" placeholder="30-12345678-9" maxlength="20" class="block w-full rounded-lg border border-slate-300 p-2"></label>
-                    <p class="text-xs text-slate-500">El CUIT permite identificar al proveedor y evitar duplicados.</p>
+                    <label class="block">Nombre / Razón social <input name="name" required maxlength="200" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <label class="block">CUIT (opcional) <input name="cuit" inputmode="numeric" placeholder="30-12345678-9" maxlength="20" class="block w-full rounded-lg border border-slate-300 p-2"></label>
+                    <p class="text-xs text-slate-500">Podés completarlo más adelante desde Proveedores.</p>
                     <label class="block">Dirección (opcional) <input name="address" maxlength="200" class="block w-full rounded-lg border border-slate-300 p-2"></label>
                     <label class="block">Localidad (opcional) <input name="city" maxlength="100" class="block w-full rounded-lg border border-slate-300 p-2"></label>
                     <label class="block">Teléfono (opcional) <input name="phone" type="tel" maxlength="60" class="block w-full rounded-lg border border-slate-300 p-2"></label>
@@ -663,21 +663,25 @@ export const ComprasView = {
         const data = new FormData(form);
         const fields = Object.fromEntries(['name', 'cuit', 'address', 'city', 'phone', 'email']
           .map(key => [key, String(data.get(key) ?? '').trim()]));
-        fields.cuit = normalizeCuit(fields.cuit);
-        if (fields.name.length < 3 || fields.name.length > 200) throw Error('Ingresá el nombre o razón social (3 a 200 caracteres).');
-        if (fields.cuit.length !== 11) throw Error('Ingresá un CUIT de 11 dígitos.');
-        let supplier = db.getSuppliers().find(row => normalizeCuit(row.cuit) === fields.cuit);
+        const rawCuit = fields.cuit;
+        fields.cuit = normalizeCuit(rawCuit);
+        if (!fields.name || fields.name.length > 200) throw Error('Ingresá el nombre o razón social.');
+        if (rawCuit && (!/^[0-9\s-]+$/.test(rawCuit) || fields.cuit.length !== 11)) throw Error('El CUIT debe tener 11 dígitos o quedar vacío.');
+        const normalizedName = value => String(value ?? '').trim().replace(/\s+/g,' ').toLowerCase();
+        let supplier;
         if (window.app.centralReadOnly) {
           const result = await this.callPurchaseRpc('stayclean_staff_register_supplier', {p_supplier: fields});
           if (!result?.id || !result.name) throw Error('Supabase no confirmó el proveedor.');
-          const current = db.getSuppliers();
-          const cached = current.find(row => row.id === result.id);
-          supplier = result.existing
-            ? {...(cached || {cuit: fields.cuit}), id: result.id, name: result.name}
-            : {...fields, id: result.id, name: result.name, active: true};
-          db.centralSetTable('suppliers', [...current.filter(row => row.id !== supplier.id), supplier]);
-        } else if (!supplier) {
-          supplier = db.saveSupplier({...fields, active: true});
+          const {existing, ...row} = result;
+          supplier = row;
+          db.centralSetTable('suppliers', [...db.getSuppliers().filter(row => row.id !== supplier.id), supplier]);
+        } else {
+          const matches = db.getSuppliers().filter(row => normalizedName(row.name) === normalizedName(fields.name) ||
+            (fields.cuit && normalizeCuit(row.cuit) === fields.cuit));
+          if (matches.length > 1) throw Error('Hay varios proveedores coincidentes. Seleccioná el existente.');
+          supplier = matches[0];
+          if (supplier && fields.cuit && normalizeCuit(supplier.cuit) && normalizeCuit(supplier.cuit) !== fields.cuit) throw Error('Ya existe un proveedor con ese nombre y otro CUIT.');
+          if (!supplier) supplier = db.saveSupplier({...fields, active: true});
         }
         const index = suppliers.findIndex(row => row.id === supplier.id);
         if (index < 0) suppliers.push(supplier);

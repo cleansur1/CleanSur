@@ -3,6 +3,22 @@
 
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
+import { ComprasView } from './compras.js?v=supplier-profile-2';
+
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character =>
+  ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[character]);
+const profileFields = [
+  ['name','Nombre / Razón social','text'],
+  ['commercial_name','Nombre comercial','text'],
+  ['cuit','CUIT','text'],
+  ['address','Dirección','text'],
+  ['city','Localidad','text'],
+  ['contact_person','Persona de contacto','text'],
+  ['phone','Teléfono','tel'],
+  ['email','Email','email'],
+  ['payment_condition','Condición de pago','text'],
+  ['notes','Observaciones','textarea']
+];
 
 export const ComparadorView = {
   render(container) {
@@ -67,19 +83,20 @@ export const ComparadorView = {
                   return `
                   <tr class="hover:bg-slate-50 transition">
                     <td class="py-3 px-4">
-                      <div class="font-bold text-slate-900">${s.name}</div>
-                      <div class="text-[10px] text-slate-400 font-mono">CUIT: ${s.cuit || 'S/D'}</div>
+                      <div class="font-bold text-slate-900">${escapeHtml(s.name)}</div>
+                      <div class="text-[10px] text-slate-400 font-mono">CUIT: ${escapeHtml(s.cuit || 'S/D')}</div>
                     </td>
-                    <td class="py-3 px-4 text-slate-700 font-medium">${s.address ? `${s.address} - ` : ''}${s.city || ''}</td>
-                    <td class="py-3 px-4 text-slate-600">${s.phone || '-'} ${s.email ? `· ${s.email}` : ''}</td>
-                    <td class="py-3 px-4 text-slate-700">${s.payment_terms || 'Contado'}</td>
+                    <td class="py-3 px-4 text-slate-700 font-medium">${escapeHtml([s.address,s.city].filter(Boolean).join(' - '))}</td>
+                    <td class="py-3 px-4 text-slate-600">${escapeHtml([s.contact_person,s.phone,s.email].filter(Boolean).join(' · ') || '-')}</td>
+                    <td class="py-3 px-4 text-slate-700">${escapeHtml(s.payment_condition || s.payment_terms || 'Contado')}</td>
                     <td class="py-3 px-4 text-center">
                       <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-blue-50 text-blue-800 border border-blue-200">${supPurchases.length} fact.</span>
                     </td>
                     <td class="py-3 px-4 text-center">
-                      <button onclick="window.app.navigate('compras', { supplier_id: '${s.id}' })" class="px-3 py-1 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded-lg text-xs font-bold transition">
-                        Ver Facturas
-                      </button>
+                      <div class="flex flex-wrap justify-center gap-2">
+                        <button type="button" data-supplier-edit="${escapeHtml(s.id)}" class="px-3 py-1 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-800 rounded-lg text-xs font-bold transition">Editar perfil</button>
+                        <button type="button" data-supplier-invoices="${escapeHtml(s.id)}" class="px-3 py-1 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded-lg text-xs font-bold transition">Ver facturas</button>
+                      </div>
                     </td>
                   </tr>
                 `;}).join('')}
@@ -87,10 +104,82 @@ export const ComparadorView = {
             </table>
           </div>
         </div>
+        <dialog id="supplierProfileDialog" class="w-[calc(100%-2rem)] max-w-lg max-h-[90vh] overflow-y-auto rounded-xl p-5 backdrop:bg-slate-900/50">
+          <form id="supplierProfileForm" class="space-y-3 text-sm">
+            <h2 class="text-lg font-bold text-slate-800">Editar perfil del proveedor</h2>
+            <p class="text-xs text-slate-500">Solo el nombre es obligatorio. Las facturas quedarán asociadas al mismo proveedor.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              ${profileFields.map(([key,label,type]) => `<label class="block ${type === 'textarea' ? 'sm:col-span-2' : ''}">${label}${key === 'name' ? '' : ' (opcional)'}
+                ${type === 'textarea' ? `<textarea name="${key}" rows="3" maxlength="1000" class="block w-full rounded-lg border border-slate-300 p-2"></textarea>` :
+                  `<input name="${key}" type="${type}" ${key === 'name' ? 'required' : ''} ${key === 'cuit' ? 'inputmode="numeric" maxlength="20"' : 'maxlength="200"'} class="block w-full rounded-lg border border-slate-300 p-2">`}
+              </label>`).join('')}
+            </div>
+            <p data-error role="alert" class="text-sm text-rose-700"></p>
+            <div class="flex justify-end gap-3">
+              <button type="button" data-close class="rounded-lg border px-3 py-2">Cancelar</button>
+              <button type="submit" class="rounded-lg bg-blue-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Guardar cambios</button>
+            </div>
+          </form>
+        </dialog>
       </div>
     `;
 
+    this.bindSupplierProfile(container);
     if (window.lucide) window.lucide.createIcons();
+  },
+
+  bindSupplierProfile(container) {
+    const dialog = container.querySelector('#supplierProfileDialog');
+    const form = container.querySelector('#supplierProfileForm');
+    const error = form.querySelector('[data-error]');
+    const close = form.querySelector('[data-close]');
+    const submit = form.querySelector('[type="submit"]');
+    let supplierId = null;
+    container.querySelectorAll('[data-supplier-invoices]').forEach(button => {
+      button.addEventListener('click', () => window.app.navigate('compras', {supplier_id:button.dataset.supplierInvoices}));
+    });
+    container.querySelectorAll('[data-supplier-edit]').forEach(button => {
+      button.addEventListener('click', () => {
+        const supplier = db.getSuppliers().find(row => row.id === button.dataset.supplierEdit);
+        if (!supplier) return;
+        supplierId = supplier.id;
+        for (const [key] of profileFields) form.elements.namedItem(key).value = supplier[key] ?? (key === 'payment_condition' ? supplier.payment_terms ?? '' : '');
+        error.textContent = '';
+        dialog.showModal();
+      });
+    });
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled || !supplierId) return;
+      submit.disabled = close.disabled = true;
+      error.textContent = '';
+      try {
+        const data = Object.fromEntries([...new FormData(form)].map(([key,value]) => [key,String(value).trim()]));
+        if (!data.name || data.name.length > 200) throw Error('Ingresá el nombre o razón social.');
+        const rawCuit = data.cuit || '';
+        data.cuit = rawCuit.replace(/\D/g,'');
+        if (rawCuit && (!/^[0-9\s-]+$/.test(rawCuit) || data.cuit.length !== 11)) throw Error('El CUIT debe tener 11 dígitos o quedar vacío.');
+        if (window.app.centralReadOnly) {
+          const result = await ComprasView.callPurchaseRpc('stayclean_staff_register_supplier', {p_supplier:{...data,id:supplierId}});
+          if (!result?.id || result.id !== supplierId || !result.name) throw Error('Supabase no confirmó el proveedor.');
+          const {existing,...row} = result;
+          db.centralSetTable('suppliers', [...db.getSuppliers().filter(s => s.id !== supplierId), row]);
+        } else {
+          const norm = value => String(value ?? '').trim().replace(/\s+/g,' ').toLowerCase();
+          if (db.getSuppliers().some(row => row.id !== supplierId && (norm(row.name) === norm(data.name) || (data.cuit && String(row.cuit || '').replace(/\D/g,'') === data.cuit)))) throw Error('Ya existe otro proveedor con ese nombre o CUIT.');
+          db.saveSupplier({...data,id:supplierId});
+        }
+        dialog.close();
+        if (dialog.isConnected) this.render(container);
+        window.app.showNotification('Perfil del proveedor actualizado.');
+      } catch (failure) {
+        error.textContent = failure.message || 'No se pudo actualizar el proveedor.';
+      } finally {
+        submit.disabled = close.disabled = false;
+      }
+    });
   }
 };
 
