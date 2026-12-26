@@ -9,7 +9,8 @@ import { statusColor } from './status_badge.js';
 // Cálculo en vivo, descuentos, listas de precios, unidades/conversiones, descuento automático de stock y anulación.
 
 import { db } from '../db.js';
-import { getAdminSession } from '../supabase_admin.js';
+import { getAdminSession,refreshAdminSession,restoreAdminSession } from '../supabase_admin.js';
+import { saveSalePayment } from '../sale_payment_request.js?v=1';
 import { Formatter } from '../models.js';
 import { PedidosView } from './pedidos.js?v=transfer-accreditation-1';
 import { isPaid,isPending,paymentDateToday,isInternalWithdrawal,INTERNAL_WITHDRAWAL_METHOD } from '../sale_payment.js?v=withdrawals-1';
@@ -120,12 +121,9 @@ export const VentasView = {
                 state.onchange=sync;sync();
                 const accepted=await salesDialog(action==='collect'?'Registrar cobro '+row.number:'Editar venta '+row.number,form,'Guardar');
                 if(!accepted)return;
-                const response=await fetch(STAYCLEAN_SUPABASE_URL+'/rest/v1/rpc/cleansur_edit_sale_payment',{
-                  method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},
-                  body:JSON.stringify({p_number:row.number,p_expected_revision:row.payment_revision,p_expected_status:row.payment_status,p_status:state.value,p_method:state.value==='PAGADO'?method.value:null,p_paid_on:state.value==='PAGADO'?date.value:null,p_customer_id:customer?.value||null,p_note:form.querySelector('[data-note]').value,p_collect:action==='collect'})
-                });
-                if(!response.ok)throw Error((await response.json()).message||'No se pudo guardar');
-                window.app.showNotification('Estado de pago actualizado','success');
+                const payload={p_number:row.number,p_expected_revision:row.payment_revision,p_expected_status:row.payment_status,p_status:state.value,p_method:state.value==='PAGADO'?method.value:null,p_paid_on:state.value==='PAGADO'?date.value:null,p_customer_id:customer?.value||null,p_note:form.querySelector('[data-note]').value,p_collect:action==='collect'};
+                const saved=await saveSalePayment(payload,{url:STAYCLEAN_SUPABASE_URL,key:STAYCLEAN_PUBLISHABLE_KEY,getToken:()=>getAdminSession()?.access_token,refresh:refreshAdminSession,restore:restoreAdminSession});
+                window.app.showNotification(saved.reconciled?'Estado de pago verificado en Supabase':'Estado de pago actualizado','success');
                 await this.refreshCentralSales();
                 await this.renderSalesHistory(container,filter);
               }catch(error){await salesDialog('No se pudo guardar',error.message);}finally{button.disabled=false;}
