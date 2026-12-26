@@ -190,7 +190,7 @@ export const ProductosView = {
           </div>
         </div>
 
-        <form id="productForm" data-product-edit="${isEdit}" onsubmit="window.productosModule.saveProductForm(event, '${product ? product.id : ''}')" class="space-y-5">
+        <form id="productForm" data-product-edit="${isEdit}" novalidate class="space-y-5">
           <!-- 1. Datos Generales -->
           <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
             <h2 class="text-xs font-bold text-slate-700 uppercase tracking-wider border-b pb-2">1. Identificación y Clasificación</h2>
@@ -368,6 +368,7 @@ export const ProductosView = {
           </section>` : ''}
 
           <!-- Botones de Acción -->
+          <p data-product-save-error role="alert" hidden class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-800"></p>
           <div class="flex items-center justify-end gap-3 pt-2">
             <button type="button" onclick="window.app.navigate('productos')" class="px-5 py-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50">
               Cancelar
@@ -383,6 +384,7 @@ export const ProductosView = {
     if (window.lucide) window.lucide.createIcons();
     const form = container.querySelector("#productForm");
     form.initialValues = new FormData(form);
+    form.addEventListener('submit', event => window.productosModule.saveProductForm(event, product?.id || ''));
     if (form.querySelector('[data-presentation-rows]')) this.bindPresentationForm(form, presentations);
     const supplierSelect = form.elements.supplier_id;
     const newFields = form.querySelector('#newSupplierFields');
@@ -669,68 +671,90 @@ window.productosModule = {
   async saveProductForm(e, editId) {
     e.preventDefault();
     const form = e.target;
-    const formData = new FormData(form);
-
-    const data = {
-      sku: formData.get('sku').trim(),
-      barcode: formData.get('barcode').trim(),
-      brand: formData.get('brand').trim(),
-      name: formData.get('name').trim(),
-      category_id: formData.get('category_id'),
-      subcategory: formData.get('subcategory').trim(),
-      supplier_id: formData.get('supplier_id'),
-      description: formData.get('description').trim(),
-      purchase_unit: formData.get('purchase_unit').trim(),
-      sale_unit: formData.get('sale_unit').trim(),
-      conversion_factor: Number(formData.get('conversion_factor')) || 1,
-      purchase_cost: Number(formData.get('purchase_cost')) || 0,
-      logistics_cost: Number(formData.get('logistics_cost')) || 0,
-      caviahue_cost: Number(formData.get('caviahue_cost')) || 0,
-      target_margin: Number(formData.get('target_margin')) || 40,
-      sale_price: Number(formData.get('sale_price')) || 0,
-      wholesale_price: Number(formData.get('wholesale_price')) || 0,
-      current_stock: Number(formData.get('current_stock')) || 0,
-      min_stock: Number(formData.get('min_stock')) || 10,
-      max_stock: Number(formData.get('max_stock')) || 50,
-      warehouse_location: formData.get('warehouse_location').trim()
+    const submit = form.querySelector('[type="submit"]');
+    const errorBox = form.querySelector('[data-product-save-error]');
+    if (submit.disabled) return;
+    const originalLabel = submit.textContent;
+    const showError = message => {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
     };
-
-    if (window.app.centralReadOnly) {
-      const product = editId ? db.getProduct(editId) : null;
-      if (editId && !product) return;
-      const newSupplier = data.supplier_id === '__new_supplier__' ? {
-        name: formData.get('new_supplier_name')?.trim(),
-        cuit: formData.get('new_supplier_cuit')?.trim(),
-        phone: formData.get('new_supplier_phone')?.trim(),
-        email: formData.get('new_supplier_email')?.trim()
-      } : null;
-      if (newSupplier && !newSupplier.name) { alert('Ingresá el nombre del proveedor'); return; }
-      const changes = product ? Object.fromEntries(Object.entries(data).filter(([key]) =>
-        formData.get(key) !== form.initialValues.get(key)
-      )) : {...data};
-      if ('supplier_id' in changes) {
-        changes.preferred_supplier_id = newSupplier ? null : changes.supplier_id || null;
-        delete changes.supplier_id;
-      }
-      if ('category_id' in changes) changes.category_id ||= null;
-      for (const key of ['min_stock', 'max_stock', 'target_margin']) {
-        if (key in changes) changes[key] = Number(formData.get(key));
-      }
-      const forms = this.readPresentations(form);
-      if (JSON.stringify(forms) !== form.initialPresentationValues) changes.commercial_presentations = forms;
-      if (formData.has('publish_online') !== form.initialValues.has('publish_online')) changes.publish_online = formData.has('publish_online');
-      if (!Object.keys(changes).length && !newSupplier) {
-        window.app.navigate('productos');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    try {
+      // Validación explícita para que un campo inválido no bloquee el botón en silencio.
+      if (!form.reportValidity()) {
+        const invalid = Array.from(form.elements).find(field => field.willValidate && !field.validity.valid);
+        const label = invalid?.closest('label')?.textContent?.trim() ||
+          invalid?.previousElementSibling?.textContent?.trim() || invalid?.name || 'un campo del formulario';
+        showError('Revisá ' + label + ': ' + (invalid?.validationMessage || 'dato inválido.'));
+        window.app.showNotification('Revisá los campos marcados antes de guardar.', 'error');
         return;
       }
-      const submit = form.querySelector('[type="submit"]');
-      if (submit.disabled) return;
       submit.disabled = true;
-      try {
+      submit.textContent = 'Guardando…';
+      form.setAttribute('aria-busy', 'true');
+      const formData = new FormData(form);
+
+      const data = {
+        sku: formData.get('sku').trim(),
+        barcode: formData.get('barcode').trim(),
+        brand: formData.get('brand').trim(),
+        name: formData.get('name').trim(),
+        category_id: formData.get('category_id'),
+        subcategory: formData.get('subcategory').trim(),
+        supplier_id: formData.get('supplier_id'),
+        description: formData.get('description').trim(),
+        purchase_unit: formData.get('purchase_unit').trim(),
+        sale_unit: formData.get('sale_unit').trim(),
+        conversion_factor: Number(formData.get('conversion_factor')) || 1,
+        purchase_cost: Number(formData.get('purchase_cost')) || 0,
+        logistics_cost: Number(formData.get('logistics_cost')) || 0,
+        caviahue_cost: Number(formData.get('caviahue_cost')) || 0,
+        target_margin: Number(formData.get('target_margin')) || 40,
+        sale_price: Number(formData.get('sale_price')) || 0,
+        wholesale_price: Number(formData.get('wholesale_price')) || 0,
+        current_stock: Number(formData.get('current_stock')) || 0,
+        min_stock: Number(formData.get('min_stock')) || 10,
+        max_stock: Number(formData.get('max_stock')) || 50,
+        warehouse_location: formData.get('warehouse_location').trim()
+      };
+
+      if (!data.sku || !data.name || !data.sale_unit) throw Error('Completá el código, el nombre y la unidad de venta.');
+      if (window.app.centralReadOnly) {
+        const product = editId ? db.getProduct(editId) : null;
+        if (editId && !product) throw Error('No se encontró el producto. Volvé a abrir su ficha.');
+        const newSupplier = data.supplier_id === '__new_supplier__' ? {
+          name: formData.get('new_supplier_name')?.trim(),
+          cuit: formData.get('new_supplier_cuit')?.trim(),
+          phone: formData.get('new_supplier_phone')?.trim(),
+          email: formData.get('new_supplier_email')?.trim()
+        } : null;
+        if (newSupplier && !newSupplier.name) throw Error('Ingresá el nombre del proveedor.');
+        const changes = product ? Object.fromEntries(Object.entries(data).filter(([key]) =>
+          formData.get(key) !== form.initialValues.get(key)
+        )) : {...data};
+        if ('supplier_id' in changes) {
+          changes.preferred_supplier_id = newSupplier ? null : changes.supplier_id || null;
+          delete changes.supplier_id;
+        }
+        if ('category_id' in changes) changes.category_id ||= null;
+        for (const key of ['min_stock', 'max_stock', 'target_margin']) {
+          if (key in changes) changes[key] = Number(formData.get(key));
+        }
+        const forms = ProductosView.readPresentations(form);
+        if (JSON.stringify(forms) !== form.initialPresentationValues) changes.commercial_presentations = forms;
+        if (formData.has('publish_online') !== form.initialValues.has('publish_online')) changes.publish_online = formData.has('publish_online');
+        if (!Object.keys(changes).length && !newSupplier) {
+          window.app.showNotification('No hay cambios para guardar.', 'info');
+          return;
+        }
+
         const result = (!product || newSupplier || 'commercial_presentations' in changes || 'publish_online' in changes)
           ? await saveCentralProductForm(editId, changes, newSupplier, product?.current_stock ?? 0, crypto.randomUUID())
           : {product: await editCentralProduct(editId, changes, product.current_stock)};
-        const updated = result.product;
+        const updated = result?.product;
+        if (!updated?.id || (editId && updated.id !== editId)) throw Error('El servidor no confirmó el producto. Recargá la ficha antes de reintentar.');
         db.centralSetTable('products', [...db.getProducts().filter(row=>row.id!==updated.id), updated]);
         if (result.supplier) db.centralSetTable('suppliers', [...db.getSuppliers().filter(row=>row.id!==result.supplier.id), result.supplier]);
         if ('current_stock' in changes) {
@@ -744,22 +768,20 @@ window.productosModule = {
         }
         window.app.showNotification('Producto guardado', 'success');
         window.app.navigate('productos');
-      } catch (error) {
-        alert(error.message);
-      } finally {
-        submit.disabled = false;
+
+        return;
       }
-      return;
-    }
-
-    if (editId) data.id = editId;
-
-    try {
+      if (editId) data.id = editId;
       db.saveProduct(data);
-      window.app.showNotification(`Producto "${data.name}" guardado exitosamente.`, 'success');
+      window.app.showNotification('Producto guardado correctamente.', 'success');
       window.app.navigate('productos');
-    } catch (err) {
-      alert(`Error: ${err.message}`);
+    } catch (error) {
+      showError(error.message || 'No se pudo guardar el producto.');
+      window.app.showNotification('No se pudo guardar el producto. Revisá el mensaje del formulario.', 'error');
+    } finally {
+      submit.disabled = false;
+      submit.textContent = originalLabel;
+      form.removeAttribute('aria-busy');
     }
   },
 

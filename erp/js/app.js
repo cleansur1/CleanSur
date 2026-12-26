@@ -9,7 +9,7 @@ import { readCentral, readCentralDashboard, centralTables } from './supabase_erp
 import { DashboardView } from './views/dashboard.js?v=receivables-2';
 import { VentasView } from './views/ventas.js?v=receivables-2';
 import { ComprasView } from './views/compras.js?v=supplier-profile-2';
-import { ProductosView } from './views/productos.js?v=combo-stock-2';
+import { ProductosView } from './views/productos.js?v=save-product-3';
 import { StockView } from './views/stock.js?v=combo-stock-2';
 import { PreciosView } from './views/precios.js?v=6.0';
 import { ClientesView } from './views/clientes.js?v=cost-list-save-2';

@@ -40,3 +40,5 @@ jobs:
           console.log('PASS: CleanSur store renders without JavaScript exceptions');
           await browser.close();
           JS
+      - name: Verify product form save paths
+        run: node tests/product_form.browser.mjs

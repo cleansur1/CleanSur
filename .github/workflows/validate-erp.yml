@@ -18,3 +18,5 @@ jobs:
             echo "Checking $file"
             node --check "$file"
           done
+      - name: Verify product save regression
+        run: node --test tests/product_form.test.mjs
