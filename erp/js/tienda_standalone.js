@@ -1,3 +1,4 @@
+import { loadComboAromaOptions,isCombo,comboRequirements,validComboSelection,selectionKey,selectionLabel,comboAromaFields,readComboSelection } from './combo_aromas.js?v=1';
 import { bindPasswordVisibility } from './password-visibility.js?v=1';
 import { lockStoreOverlays } from './store-viewport.js?v=1';
 import { downloadOrderRemito } from './order_remito.js?v=2';
@@ -19,6 +20,7 @@ class TiendaStandaloneApp {
   constructor() {
     this.products = [];
     this.catalogAromas = new Map();
+    this.comboAromaOptions = null;
     this.cart = this.loadCart();
     this.pendingRequestId = sessionStorage.getItem('stayclean_pending_order_id') || null;
     this.customerProfile = null;
@@ -751,6 +753,11 @@ class TiendaStandaloneApp {
     if (!this.catalogAromas.size) await this.loadAromaFilter();
     const p = this.products.find(item => item.id === productId);
     if (!p) return;
+    if (isCombo(p)) {
+      try { this.comboAromaOptions=await loadComboAromaOptions(); }
+      catch(error){this.showNotice('No se pudieron consultar los aromas. Volvé a intentar.');return;}
+    }
+    const comboFields=isCombo(p)?comboAromaFields(comboRequirements(this.comboAromaOptions,p.id)):'';
 
     const modal = document.getElementById('productDetailModal');
     const content = document.getElementById('productDetailContent');
@@ -807,6 +814,7 @@ class TiendaStandaloneApp {
         <div class="space-y-3 border-t border-slate-100 pt-4">
           ${forms.length ? `<label class="block font-semibold">Presentación <select id="modalPresentation" class="block w-full rounded-lg border p-3">${hasBaseOption ? `<option value="" ${form ? '' : 'selected'}>${escapeCatalogText(p.sale_unit)} · ${Formatter.money(p.sale_price)} · ${this.availablePresentation(p)} disp.</option>` : ''}${forms.map(row=>`<option value="${row.id}" ${row.id===form?.id ? 'selected' : ''}>${escapeCatalogText(row.name)} · ${Formatter.money(Number(row.price))} · ${this.availablePresentation(p,row)} disp.</option>`).join('')}</select></label>` : ''}
           ${available > 0 ? `
+            ${comboFields}
             ${aromas.length ? `<label class="block font-semibold text-slate-700">Aroma<select id="modalProductAroma" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3"><option value="">Seleccioná un aroma</option>${aromas.map(aroma=>`<option value="${escapeCatalogText(aroma)}">${escapeCatalogText(aroma.toLocaleUpperCase('es-AR'))}</option>`).join('')}</select></label>` : ''}
             <div class="flex items-center justify-between gap-3">
               <label for="modalProductQty" class="text-sm font-semibold text-slate-700">Cantidad a agregar</label>
@@ -871,7 +879,9 @@ class TiendaStandaloneApp {
     const aroma = document.getElementById('modalProductAroma');
     if (aroma && !aroma.reportValidity()) return;
     const presentationId=document.getElementById('modalPresentation')?.value || undefined;
-    if (!this.addToCart(productId, input.valueAsNumber, aroma?.value || '', presentationId)) return;
+    const selected=readComboSelection(document.getElementById('productDetailContent'));
+    if(!selected)return;
+    if (!this.addToCart(productId, input.valueAsNumber, aroma?.value || '', presentationId,selected)) return;
     this.closeProductModal();
     if (checkout) return this.proceedToCheckout();
   }
@@ -884,12 +894,16 @@ class TiendaStandaloneApp {
   // ==========================================
   // CARRITO DE COMPRAS (DRAWER SLIDE-OVER)
   // ==========================================
-  addToCart(productId, qty = 1, aroma = '', presentationId) {
+  addToCart(productId, qty = 1, aroma = '', presentationId, componentAromas = {}) {
     const p = this.products.find(item => item.id === productId);
     if (!p || !p.in_stock) return;
+    const requirements=isCombo(p)&&this.comboAromaOptions?comboRequirements(this.comboAromaOptions,p.id):[];
+    if(isCombo(p)&&(!this.comboAromaOptions||!validComboSelection(requirements,componentAromas))){
+      this.showNotice('Seleccioná los aromas del combo antes de continuar.');return false;
+    }
 
     const form=(this.presentations || []).find(row=>row.id===presentationId && row.product_id===productId);
-    const existing = this.cart.find(item => item.id === productId && item.presentationId===presentationId && (item.aroma || '') === aroma);
+    const existing = this.cart.find(item => item.id === productId && item.presentationId===presentationId && (item.aroma || '') === aroma && selectionKey(item.componentAromas)===selectionKey(componentAromas));
     if (!Number.isInteger(qty) || qty < 1 || (presentationId && !form) || qty > this.availablePresentation(p,form)) {
       this.showNotice('Revisá la cantidad disponible para este producto.');
       return false;
@@ -900,7 +914,8 @@ class TiendaStandaloneApp {
       this.cart.push({
         id: p.id,
         aroma,
-        name: p.name,
+        componentAromas,
+        name: p.name + (requirements.length?' · '+selectionLabel(requirements,componentAromas):''),
         price: Number(form?.price ?? p.sale_price),
         presentation: form?.name || p.presentation || p.sale_unit,
         presentationId, factor: form?.factor, sealed: form?.sealed, baseFactor: form?.base_factor,
@@ -1108,6 +1123,7 @@ class TiendaStandaloneApp {
   }
 
   async startMercadoPagoCheckout() {
+    if(!await this.ensureComboSelections())return;
     if(this.sendingOrder)return;
     if(!this.cart.length){this.showNotice('Tu carrito está vacío.');return;}
     const token=await staycleanAuthToken();
@@ -1121,7 +1137,7 @@ class TiendaStandaloneApp {
       sessionStorage.setItem('stayclean_pending_order_id', requestId);
       const response=await fetch(STAYCLEAN_SUPABASE_URL+'/functions/v1/create-mp-checkout',{
         method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},
-        body:JSON.stringify({request_id:requestId,items:this.cart.map(item=>({product_id:item.id,quantity:item.quantity,aroma:item.aroma || null}))})
+        body:JSON.stringify({request_id:requestId,items:this.cart.map(item=>({product_id:item.id,quantity:item.quantity,aroma:item.aroma || null,component_aromas:item.componentAromas || {}}))})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw Error(data.error||data.detail||'Mercado Pago no pudo iniciar el pago');
@@ -1144,6 +1160,7 @@ class TiendaStandaloneApp {
   }
 
   async openAssistedCheckout() {
+    if(!await this.ensureComboSelections())return;
     if (!this.cart.length) { this.showNotice('Agregá productos al carrito primero.'); return; }
     if (!await staycleanAuthToken()) { await this.openAccountDialog(); return; }
     try {
@@ -1282,6 +1299,7 @@ class TiendaStandaloneApp {
   }
 
   async submitAssistedOrder() {
+    if(!await this.ensureComboSelections())return;
     if(this.sendingOrder||!this.assistedCustomer||!this.assistedPrices)return;
     const modal=document.getElementById('assistedCheckoutModal');
     const button=modal.querySelector('#assistedConfirm');
@@ -1299,7 +1317,7 @@ class TiendaStandaloneApp {
         request_id:requestId,customer_id:c.id,customer_name:c.name,customer_phone:c.phone,
         customer_email:c.email||'',delivery_address:c.address,delivery_city:c.city,
         payment_method:method,expected_cost_total:total,
-        items:this.cart.map(item=>({product_id:item.id,quantity:item.quantity,aroma:item.aroma || null,presentation_id:item.presentationId || null}))
+        items:this.cart.map(item=>({product_id:item.id,quantity:item.quantity,aroma:item.aroma || null,component_aromas:item.componentAromas || {},presentation_id:item.presentationId || null}))
       }});
       this.cart=[];
       this.saveCart();
@@ -1313,7 +1331,18 @@ class TiendaStandaloneApp {
     finally{this.sendingOrder=false;if(button.isConnected)button.disabled=false;}
   }
 
+  async ensureComboSelections() {
+    const combos=this.cart.filter(item=>isCombo(this.products.find(p=>p.id===item.id)||item));
+    if(!combos.length)return true;
+    try { this.comboAromaOptions=await loadComboAromaOptions(); }
+    catch(error){this.showNotice('No se pudieron verificar los aromas de los combos. Volvé a intentar.');return false;}
+    const invalid=combos.find(item=>!validComboSelection(comboRequirements(this.comboAromaOptions,item.id),item.componentAromas||{}));
+    if(invalid){this.showNotice('Quitá del carrito y volvé a agregar '+invalid.name+' seleccionando sus aromas.');return false;}
+    return true;
+  }
+
   async proceedToCheckout() {
+    if(!await this.ensureComboSelections())return;
     if(!await staycleanAuthToken()){this.closeCart();await this.openAccountDialog();return;}
     if (this.cart.length === 0) {
       this.showNotice('Tu carrito está vacío. Agregá productos antes de continuar.');
@@ -1333,6 +1362,7 @@ class TiendaStandaloneApp {
   }
 
   async openOrderConfirmation() {
+    if(!await this.ensureComboSelections())return;
     this.expectedCostTotal = undefined;
     let costPrices;
     if (this.customerProfile) {
@@ -1471,6 +1501,7 @@ class TiendaStandaloneApp {
   }
 
   async submitOfflineOrder(paymentMethod) {
+    if(!await this.ensureComboSelections())return;
     if (this.sendingOrder) return;
     const prof = this.customerProfile;
     if (!prof || !this.cart.length) return;
@@ -1488,7 +1519,7 @@ class TiendaStandaloneApp {
         delivery_city: city,
         payment_method: paymentMethod,
         expected_cost_total: this.expectedCostTotal,
-        items: this.cart.map(item => ({ product_id: item.id, quantity: item.quantity, aroma: item.aroma || null, presentation_id: item.presentationId || null }))
+        items: this.cart.map(item => ({ product_id: item.id, quantity: item.quantity, aroma: item.aroma || null, component_aromas: item.componentAromas || {}, presentation_id: item.presentationId || null }))
       });
       this.cart = [];
       this.saveCart();
@@ -1525,3 +1556,4 @@ if (document.readyState === 'loading') {
 } else {
   tiendaApp.init();
 }
+

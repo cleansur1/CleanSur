@@ -15,6 +15,7 @@ async function rpc(name, payload = {}) {
 
 export const staycleanPublicCatalog = () => rpc('stayclean_public_catalog');
 export const staycleanPublicCatalogWithCategories = () => rpc('stayclean_public_catalog_with_categories');
+export const staycleanPublicComboAromas = () => rpc('stayclean_public_combo_aromas');
 export const staycleanPublicCatalogAromas = () => rpc('stayclean_public_catalog_aromas');
 export const staycleanCreateOrder = order => rpc('create_web_order_with_stock_deduction', { p_order: order });
 
@@ -58,3 +59,4 @@ export const staycleanPurchaseDocumentUrl=async(path)=>{
  const x=await r.json();if(!r.ok)throw Error(x.message||'No se pudo abrir el documento');
  return STAYCLEAN_SUPABASE_URL+'/storage/v1'+x.signedURL;
 };
+

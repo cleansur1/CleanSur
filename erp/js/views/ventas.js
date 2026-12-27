@@ -1,3 +1,4 @@
+import { loadComboAromaOptions,isCombo,comboRequirements,validComboSelection,selectionKey,selectionLabel,comboAromaFields,readComboSelection } from '../combo_aromas.js?v=1';
 import { staffPresentations, presentationOptions } from '../presentations.js?v=1';
 let posPresentations=[];
 let promoStock=new Map();
@@ -673,9 +674,23 @@ export const VentasView = {
 
 // Objeto global de acciones para Ventas
 window.ventasModule = {
-  addToCart(productId, presentationId = '') {
+  async addToCart(productId, presentationId = '') {
     const prod = db.getProduct(productId);
     if (!prod) return;
+    let componentAromas={}, requirements=[];
+    if(isCombo(prod)){
+      try{
+        requirements=comboRequirements(await loadComboAromaOptions(),prod.id);
+        if(requirements.length){
+          const content=document.createElement('div');
+          content.innerHTML=comboAromaFields(requirements);
+          if(!await salesDialog('Seleccionar aromas · '+prod.name,content,'Agregar combo'))return;
+          componentAromas=readComboSelection(content);
+          if(!componentAromas||!validComboSelection(requirements,componentAromas))return;
+        }
+      }catch(error){await salesDialog('No se pudo consultar los aromas',error.message);return;}
+      if(window.app.currentRoute!=='ventas')return;
+    }
 
     const priceLists = db.getPriceLists();
     const list = priceLists.find(pl => pl.id === selectedPriceListId);
@@ -686,14 +701,15 @@ window.ventasModule = {
       ? (/^PROMO-/i.test(prod.sku || '') ? Number(prod.sale_price) : Number(prod.caviahue_cost || 0)*unitFactor)
       : Number(presentation?.price ?? prod.sale_price ?? 0)*(list?.discount_pct == null ? factor : 1-Number(list.discount_pct)/100);
 
-    const existing = cartItems.find(it => it.product_id === productId && (it.presentation_id || '') === presentationId);
+    const existing = cartItems.find(it => it.product_id === productId && (it.presentation_id || '') === presentationId && selectionKey(it.componentAromas)===selectionKey(componentAromas));
     if (existing) {
       existing.quantity += 1;
     } else {
       cartItems.push({
         product_id: prod.id,
         presentation_id: presentationId || null,
-        product_name: presentation ? prod.name + ' · ' + presentation.name : prod.name,
+        product_name: (presentation ? prod.name + ' · ' + presentation.name : prod.name)+(requirements.length?' · '+selectionLabel(requirements,componentAromas):''),
+        componentAromas,
         sku: presentation?.code || prod.sku,
         unit_name: presentation?.name || prod.sale_unit || 'Unidad',
         factor_to_base: unitFactor,
@@ -747,7 +763,7 @@ window.ventasModule = {
       return `
         <tr class="hover:bg-slate-50 transition">
           <td class="py-2.5 px-3">
-            <div class="font-bold text-slate-800 text-xs">${item.product_name}</div>
+            <div class="font-bold text-slate-800 text-xs">${String(item.product_name).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>
             <div class="text-[10px] text-slate-400 font-mono">${item.sku}</div>
           </td>
           <td class="py-2.5 px-3 text-slate-600">${item.unit_name}</td>
@@ -836,7 +852,7 @@ window.ventasModule = {
       const token = getAdminSession()?.access_token;
       if (!token) throw Error('Iniciá sesión de personal desde Ventas antes de registrar una venta.');
       const requestId=this.pendingPosId||(this.pendingPosId=crypto.randomUUID());
-      const response=await fetch(STAYCLEAN_SUPABASE_URL+'/rest/v1/rpc/stayclean_staff_record_sale',{method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({p_sale:{request_id:requestId,customer_id:selectedCustomer?.id,customer_name:selectedCustomer?.name||'Consumidor Final',payment_method:payMethod,notes,items:cartItems.map(it=>({product_id:it.product_id||it.id,quantity:it.quantity,presentation_id:it.presentation_id}))}})});
+      const response=await fetch(STAYCLEAN_SUPABASE_URL+'/rest/v1/rpc/stayclean_staff_record_sale',{method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({p_sale:{request_id:requestId,customer_id:selectedCustomer?.id,customer_name:selectedCustomer?.name||'Consumidor Final',payment_method:payMethod,notes,items:cartItems.map(it=>({product_id:it.product_id||it.id,quantity:it.quantity,presentation_id:it.presentation_id,component_aromas:it.componentAromas||{}}))}})});
       const sale=await response.json();
       if (!response.ok||!sale.success) throw Error(sale.message||'No se pudo registrar la venta');
       this.pendingPosId=null;
@@ -870,5 +886,6 @@ window.ventasModule = {
     }
   }
 };
+
 
 
