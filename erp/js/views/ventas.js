@@ -18,6 +18,7 @@ import { isPaid,isPending,paymentDateToday,isInternalWithdrawal,INTERNAL_WITHDRA
 import { readCentral,readCentralDashboard } from '../supabase_erp_adapter.js';
 import { matchesCustomer, matchesPayment, customerTotals, localSaleRow } from '../customer_sales.js?v=1';
 import { showSaleReceipt } from './sale_receipt.js?v=1';
+import { editSaleAroma } from './sale_aroma_edit.js?v=1';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
 let cartItems = [];
@@ -80,6 +81,7 @@ export const VentasView = {
           if (!matching.includes(row) || !matchesPayment(row,filter)) return '';
           const completed=row.is_sale && row.status==='COMPLETADA';
           const paymentBadge=completed ? isInternalWithdrawal(row) ? '<span class="rounded px-2 py-0.5 bg-indigo-100 text-indigo-800 font-bold">Retiro de titular / Consumo propio · Sin cobro</span>' : isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
+          const aromaActions=completed && !row.fiscal_reference ? [['aroma','Editar aromas','pencil']] : [];
           const paymentActions=completed && !isInternalWithdrawal(row) && !row.external_payment ? [['payment','Editar venta','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
           const editable = !row.is_sale && (row.channel === 'Tienda online' || String(row.number).startsWith('VT-PED-'))
             && !row.fiscal_reference && !['CANCELADO', 'ANULADA'].includes(row.status)
@@ -91,8 +93,8 @@ export const VentasView = {
               ${completed && isPending(row) ? '<p class="text-xs text-orange-800">Adeuda '+Formatter.money(Number(row.total))+(row.payment_revision===0?' · Estado histórico a verificar':'')+'</p>' : ''}
             </div>
             <div class="flex flex-wrap gap-2" data-archive-actions>
-              ${(embedded ? [['view','Ver comprobante','eye']] : [...paymentActions,...(editable ? [['view','Ver','eye'],['edit','Editar pedido','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(completed && !row.external_payment && !row.fiscal_reference && isPending(row) && /^(POS-|VT-)/.test(row.number) ? [['void','Anular venta','trash-2']] : [])])]).map(([action,label,icon]) =>
-                `<button type="button" data-history-action="${action}" data-history-row="${index}" aria-label="${label}" title="${label}" class="rounded-lg border p-2 text-[#0E3A6B] hover:bg-sky-50 flex items-center gap-1"><i data-lucide="${icon}" class="h-4 w-4"></i>${(embedded || ['payment','collect'].includes(action))?label:''}</button>`).join('')}
+              ${(embedded ? [['view','Ver comprobante','eye']] : [...paymentActions,...aromaActions,...(editable ? [['view','Ver','eye'],['edit','Editar pedido','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(completed && !row.external_payment && !row.fiscal_reference && isPending(row) && /^(POS-|VT-)/.test(row.number) ? [['void','Anular venta','trash-2']] : [])])]).map(([action,label,icon]) =>
+                `<button type="button" data-history-action="${action}" data-history-row="${index}" aria-label="${label}" title="${label}" class="rounded-lg border p-2 text-[#0E3A6B] hover:bg-sky-50 flex items-center gap-1"><i data-lucide="${icon}" class="h-4 w-4"></i>${(embedded || ['payment','collect','aroma'].includes(action))?label:''}</button>`).join('')}
             </div>
           </article>`;
         }).join('');
@@ -110,6 +112,17 @@ export const VentasView = {
                   window.app.showNotification('No se pudo marcar el pedido como revisado.', 'error'));
               }
               await opened;
+              return;
+            }
+            if (action==='aroma') {
+              button.disabled=true;
+              try {
+                if(await editSaleAroma(row,{url:STAYCLEAN_SUPABASE_URL,key:STAYCLEAN_PUBLISHABLE_KEY,token:getAdminSession()?.access_token})){
+                  window.app.showNotification('Aroma actualizado sin modificar el cobro','success');
+                  await this.refreshCentralSales();
+                  await this.renderSalesHistory(container,filter,customerId,initialQuery,embedded);
+                }
+              }catch(error){await salesDialog('No se pudo cambiar el aroma',error.message);}finally{button.disabled=false;}
               return;
             }
             if (action==='payment'||action==='collect') {
