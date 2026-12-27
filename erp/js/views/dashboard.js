@@ -3,6 +3,7 @@
 
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
+import { saleProfit } from '../sale_profit.js?v=1';
 import { financialTotals,isPending,isInternalWithdrawal } from '../sale_payment.js?v=withdrawals-1';
 
 let chartVentasDia = null;
@@ -12,30 +13,6 @@ let chartRentabilidad = null;
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[character]);
-
-function saleProfit(sale, productsById) {
-  const total = Number(sale.total);
-  if (sale.total == null || !Number.isFinite(total)) return null;
-  if (Number(sale.total_cost) > 0) return { amount: total - Number(sale.total_cost), estimated: false };
-
-  const items = sale.items;
-  if (!Array.isArray(items) || !items.length) return null;
-  let cost = 0;
-  let estimated = false;
-  for (const item of items) {
-    if (Number(item.total_cost) > 0) {
-      cost += Number(item.total_cost);
-      continue;
-    }
-    const product = productsById.get(item.product_id);
-    const quantity = Number(item.quantity_base ?? (Number(item.quantity) * Number(item.factor_to_base ?? 1)));
-    const unitCost = Number(product?.caviahue_cost) || Number(product?.purchase_cost);
-    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost <= 0) return null;
-    cost += Math.round(quantity * unitCost * 100) / 100;
-    estimated = true;
-  }
-  return { amount: Math.round((total - cost) * 100) / 100, estimated };
-}
 
 export const DashboardView = {
   render(container) {
@@ -154,7 +131,7 @@ export const DashboardView = {
             <div class="text-xl font-bold ${profit < 0 ? 'text-rose-700' : 'text-emerald-700'}">
               ${measured.length || !missingCount ? Formatter.money(profit) : 'Sin datos'}
             </div>
-            <div class="text-[11px] text-slate-500 mt-1">Total vendido menos costo de los productos vendidos</div>
+            <div class="text-[11px] text-slate-500 mt-1">Total vendido menos costo de los productos entregados</div>
             ${estimatedCount ? `<div class="text-[11px] text-slate-500">${estimatedCount} ventas calculadas al costo actual</div>` : ''}
             ${missingCount ? `<div class="text-[11px] text-amber-700">Total parcial · ${missingCount} ventas sin costo completo</div>` : ''}
           </div>
