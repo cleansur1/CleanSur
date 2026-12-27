@@ -2,6 +2,7 @@
 // Limpieza Caviahue ERP
 import { db } from '../db.js';
 import { Formatter } from '../models.js';
+import { saleProfit,saleItemCost } from '../sale_profit.js?v=1';
 import { financialTotals,isInternalWithdrawal } from '../sale_payment.js?v=withdrawals-1';
 
 let filterState = {
@@ -15,6 +16,7 @@ let filterState = {
 export const ReportesView = {
   render(container) {
     const products = db.getProducts();
+    const productsById = new Map(products.map(p=>[p.id,p]));
     const suppliers = db.getSuppliers();
     const customers = db.getCustomers();
     const allSales = db.getSales().filter(s => s.status === 'COMPLETADA');
@@ -63,12 +65,15 @@ export const ReportesView = {
             category: prod?.category_name || 'General',
             unitsSold: 0,
             revenueTotal: 0,
-            costTotal: 0
+            costTotal: 0,
+            missingCost: false
           };
         }
         const qty = it.quantity || 1;
         const subtotal = it.subtotal || (qty * (it.unit_price || 0));
-        const cost = qty * (it.unit_cost || prod?.caviahue_cost || 0);
+        const valuation=saleItemCost(it,productsById);
+        if(!valuation) productSalesMap[it.product_id].missingCost=true;
+        const cost=valuation?.cost??0;
 
         productSalesMap[it.product_id].unitsSold += qty;
         productSalesMap[it.product_id].revenueTotal += subtotal;
@@ -88,9 +93,13 @@ export const ReportesView = {
 
     // Métricas del filtro actual
     const totalRevenueFiltered = finance.sales;
-    const totalCostFiltered = filteredSales.reduce((s, it) => s + (it.total_cost || 0), 0);
-    const totalProfitFiltered = totalRevenueFiltered - totalCostFiltered;
-    const avgMarginFiltered = totalRevenueFiltered > 0 ? (totalProfitFiltered / totalRevenueFiltered) * 100 : 0;
+    const valuations=filteredSales.map(s=>({sale:s,result:saleProfit(s,productsById)}));
+    const measured=valuations.filter(v=>v.result);
+    const missingCostCount=valuations.length-measured.length;
+    const totalCostFiltered=measured.reduce((sum,v)=>sum+v.result.cost,0);
+    const totalProfitFiltered=measured.reduce((sum,v)=>sum+v.result.amount,0);
+    const measuredRevenue=measured.reduce((sum,v)=>sum+Number(v.sale.total),0);
+    const avgMarginFiltered=measuredRevenue>0?totalProfitFiltered/measuredRevenue*100:0;
 
     // Métricas globales de capital
     const stockValuedCost = products.reduce((sum, p) => sum + ((p.current_stock || 0) * (p.caviahue_cost || 0)), 0);
@@ -193,13 +202,13 @@ export const ReportesView = {
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
             <span class="text-xs font-medium text-slate-500 block">Costo de Mercadería (CMV)</span>
             <div class="text-2xl font-bold text-slate-700 mt-1">${Formatter.money(totalCostFiltered)}</div>
-            <span class="text-[11px] text-slate-400">A costo puesto Caviahue</span>
+            <span class="text-[11px] text-slate-400">${missingCostCount ? 'Total parcial · '+missingCostCount+' ventas sin costo completo' : 'Costo de productos entregados'} </span>
           </div>
 
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
             <span class="text-xs font-medium text-slate-500 block">Margen Bruto Obtenido</span>
             <div class="text-2xl font-bold text-emerald-700 mt-1">${Formatter.money(totalProfitFiltered)}</div>
-            <span class="text-[11px] text-emerald-600 font-semibold">${Formatter.percent(avgMarginFiltered)} margen s/ venta</span>
+            <span class="text-[11px] text-emerald-600 font-semibold">${Formatter.percent(avgMarginFiltered)} margen s/ venta${missingCostCount?' · parcial':''}</span>
           </div>
 
           <div class="bg-indigo-50 p-4 rounded-xl border border-indigo-200 shadow-sm">
@@ -262,10 +271,10 @@ export const ReportesView = {
                         ${p.unitsSold}
                       </td>
                       <td class="py-3 px-3 text-right font-bold text-slate-900">${Formatter.money(p.revenueTotal)}</td>
-                      <td class="py-3 px-3 text-right font-bold text-emerald-700">${Formatter.money(p.profit)}</td>
+                      <td class="py-3 px-3 text-right font-bold text-emerald-700">${p.missingCost?'Sin costo completo':Formatter.money(p.profit)}</td>
                       <td class="py-3 px-3 text-center">
                         <span class="px-2 py-0.5 rounded text-[11px] font-bold ${p.marginPct >= 35 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                          ${Formatter.percent(p.marginPct)}
+                          ${p.missingCost?'—':Formatter.percent(p.marginPct)}
                         </span>
                       </td>
                     </tr>
