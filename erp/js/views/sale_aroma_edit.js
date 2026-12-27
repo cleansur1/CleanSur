@@ -1,3 +1,4 @@
+import { loadAromaStock,isTrackedAroma } from '../combo_aromas.js?v=aroma-stock-1';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 export function aromaLines(items, options) {
   const lines=[];
@@ -21,6 +22,7 @@ export async function editSaleAroma(row,{url,key,token}) {
   };
   const data=await rpc({p_number:row.number});
   const lines=aromaLines(data.items,data.options||{});
+  const stock=await loadAromaStock();
   if(!lines.length){await salesDialog('Editar aromas','Esta venta no contiene productos con aromas registrados.');return false;}
   const form=document.createElement('div');
   form.className='space-y-3';
@@ -35,7 +37,7 @@ export async function editSaleAroma(row,{url,key,token}) {
   const fill=()=>{
     const entry=lines[Number(select.value)];
     choice.replaceChildren(new Option('Elegí el nuevo aroma',''));
-    for(const aroma of entry.choices) if(aroma.toLowerCase()!==String(entry.part.aroma||'').toLowerCase())choice.add(new Option(aroma,aroma));
+    for(const aroma of entry.choices) if(aroma.toLowerCase()!==String(entry.part.aroma||'').toLowerCase()){const qty=stock.get(entry.part.product_id)?.get(aroma);const option=new Option(qty==null?aroma:aroma+' · '+qty+' disponibles',aroma);if(isTrackedAroma({id:entry.part.product_id}) && (qty||0)<Number(entry.part.quantity_base??entry.part.quantity??1))option.disabled=true;choice.add(option);}
   };
   select.onchange=fill;fill();
   if(!await salesDialog('Editar aromas · '+row.number,form,'Guardar aroma'))return false;
@@ -44,3 +46,4 @@ export async function editSaleAroma(row,{url,key,token}) {
   const result=await rpc({p_number:row.number,p_line_index:entry.i,p_component_index:entry.j,p_expected_items:data.items,p_new_aroma:choice.value});
   return result.changed===true;
 }
+

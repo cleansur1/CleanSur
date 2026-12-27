@@ -20,3 +20,13 @@ test('unselected required inputs prevent adding to cart',()=>{
  assert.equal(readComboSelection(fake(false)),null);
  assert.deepEqual(readComboSelection(fake(true)),{floor:'Lavanda'});
 });
+
+test('agotados se bloquean y no se permite pedir más que el saldo por aroma',()=>{
+  const needs=[{id:'floor',name:'Desinfectante',aromas:['Cherry Lyptus','Lavanda'],stock:new Map([['Cherry Lyptus',0],['Lavanda',2]])}];
+  assert(!validComboSelection(needs,{floor:'Cherry Lyptus'}));
+  assert(validComboSelection(needs,{floor:'Lavanda'},2));
+  assert(!validComboSelection(needs,{floor:'Lavanda'},3));
+  assert.match(comboAromaFields(needs),/value="Cherry Lyptus" disabled/);
+  assert.match(comboAromaFields(needs),/Lavanda · 2 disponibles/);
+});
+

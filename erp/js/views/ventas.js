@@ -1,4 +1,4 @@
-import { loadComboAromaOptions,isCombo,comboRequirements,validComboSelection,selectionKey,selectionLabel,comboAromaFields,readComboSelection } from '../combo_aromas.js?v=1';
+import { loadComboAromaOptions,isCombo,comboRequirements,validComboSelection,selectionKey,selectionLabel,comboAromaFields,readComboSelection,loadAromaStock,isTrackedAroma,directAromaRequirement } from '../combo_aromas.js?v=aroma-stock-1';
 import { staffPresentations, presentationOptions } from '../presentations.js?v=1';
 let posPresentations=[];
 let promoStock=new Map();
@@ -18,7 +18,7 @@ import { isPaid,isPending,paymentDateToday,isInternalWithdrawal,INTERNAL_WITHDRA
 import { readCentral,readCentralDashboard } from '../supabase_erp_adapter.js';
 import { matchesCustomer, matchesPayment, customerTotals, localSaleRow } from '../customer_sales.js?v=1';
 import { showSaleReceipt } from './sale_receipt.js?v=1';
-import { editSaleAroma } from './sale_aroma_edit.js?v=1';
+import { editSaleAroma } from './sale_aroma_edit.js?v=aroma-stock-1';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
 let cartItems = [];
@@ -690,10 +690,10 @@ window.ventasModule = {
   async addToCart(productId, presentationId = '') {
     const prod = db.getProduct(productId);
     if (!prod) return;
-    let componentAromas={}, requirements=[];
-    if(isCombo(prod)){
+    let componentAromas={}, requirements=[], aroma=null;
+    if(isCombo(prod)||isTrackedAroma(prod)){
       try{
-        requirements=comboRequirements(await loadComboAromaOptions(),prod.id);
+        requirements=isTrackedAroma(prod)?[directAromaRequirement(await loadAromaStock(),prod)]:comboRequirements(await loadComboAromaOptions(),prod.id);
         if(requirements.length){
           const content=document.createElement('div');
           content.innerHTML=comboAromaFields(requirements);
@@ -703,6 +703,7 @@ window.ventasModule = {
         }
       }catch(error){await salesDialog('No se pudo consultar los aromas',error.message);return;}
       if(window.app.currentRoute!=='ventas')return;
+      if(isTrackedAroma(prod)){aroma=componentAromas[prod.id];componentAromas={};}
     }
 
     const priceLists = db.getPriceLists();
@@ -714,14 +715,15 @@ window.ventasModule = {
       ? (/^PROMO-/i.test(prod.sku || '') ? Number(prod.sale_price) : Number(prod.caviahue_cost || 0)*unitFactor)
       : Number(presentation?.price ?? prod.sale_price ?? 0)*(list?.discount_pct == null ? factor : 1-Number(list.discount_pct)/100);
 
-    const existing = cartItems.find(it => it.product_id === productId && (it.presentation_id || '') === presentationId && selectionKey(it.componentAromas)===selectionKey(componentAromas));
+    const existing = cartItems.find(it => it.product_id === productId && (it.presentation_id || '') === presentationId && selectionKey(it.componentAromas)===selectionKey(componentAromas)&&(it.aroma||null)===aroma);
     if (existing) {
       existing.quantity += 1;
     } else {
       cartItems.push({
         product_id: prod.id,
         presentation_id: presentationId || null,
-        product_name: (presentation ? prod.name + ' · ' + presentation.name : prod.name)+(requirements.length?' · '+selectionLabel(requirements,componentAromas):''),
+        product_name: (presentation ? prod.name + ' · ' + presentation.name : prod.name)+(aroma?' · '+aroma:requirements.length?' · '+selectionLabel(requirements,componentAromas):''),
+        aroma,
         componentAromas,
         sku: presentation?.code || prod.sku,
         unit_name: presentation?.name || prod.sale_unit || 'Unidad',
@@ -865,7 +867,7 @@ window.ventasModule = {
       const token = getAdminSession()?.access_token;
       if (!token) throw Error('Iniciá sesión de personal desde Ventas antes de registrar una venta.');
       const requestId=this.pendingPosId||(this.pendingPosId=crypto.randomUUID());
-      const response=await fetch(STAYCLEAN_SUPABASE_URL+'/rest/v1/rpc/stayclean_staff_record_sale',{method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({p_sale:{request_id:requestId,customer_id:selectedCustomer?.id,customer_name:selectedCustomer?.name||'Consumidor Final',payment_method:payMethod,notes,items:cartItems.map(it=>({product_id:it.product_id||it.id,quantity:it.quantity,presentation_id:it.presentation_id,component_aromas:it.componentAromas||{}}))}})});
+      const response=await fetch(STAYCLEAN_SUPABASE_URL+'/rest/v1/rpc/stayclean_staff_record_sale',{method:'POST',headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({p_sale:{request_id:requestId,customer_id:selectedCustomer?.id,customer_name:selectedCustomer?.name||'Consumidor Final',payment_method:payMethod,notes,items:cartItems.map(it=>({product_id:it.product_id||it.id,quantity:it.quantity,presentation_id:it.presentation_id,component_aromas:it.componentAromas||{},aroma:it.aroma||null}))}})});
       const sale=await response.json();
       if (!response.ok||!sale.success) throw Error(sale.message||'No se pudo registrar la venta');
       this.pendingPosId=null;
@@ -899,6 +901,7 @@ window.ventasModule = {
     }
   }
 };
+
 
 
 

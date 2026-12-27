@@ -5,7 +5,7 @@ import { db } from '../db.js';
 import { getAdminSession } from '../supabase_admin.js';
 import { STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from '../supabase_public.js';
 import { Formatter } from '../models.js';
-import { VentasView } from './ventas.js?v=combo-aromas-1';
+import { VentasView } from './ventas.js?v=aroma-stock-1';
 
 export const ClientesView = {
   render(container, params = {}) {
@@ -602,5 +602,6 @@ window.clientesModule = {
     }
   }
 };
+
 
 
