@@ -5,6 +5,7 @@ import { db } from '../db.js';
 import { getAdminSession } from '../supabase_admin.js';
 import { STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from '../supabase_public.js';
 import { Formatter } from '../models.js';
+import { VentasView } from './ventas.js?v=customer-history-1';
 
 export const ClientesView = {
   render(container, params = {}) {
@@ -346,6 +347,7 @@ export const ClientesView = {
             </div>
           </div>
           <div class="flex items-center gap-2">
+            <button onclick="window.app.navigate('ventas', { customerId: '${customer.id}' })" class="px-3 py-2 border rounded-lg text-xs font-semibold text-blue-800">Ver ventas</button>
             <button onclick="window.app.navigate('cuentas_corrientes', { customerId: '${customer.id}' })" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
               <i data-lucide="credit-card" class="w-4 h-4"></i> Ver Estado de Cuenta
             </button>
@@ -358,13 +360,14 @@ export const ClientesView = {
         ${window.app.centralReadOnly ? `
           <section class="bg-white p-5 rounded-xl border border-slate-200">
             <h2 class="font-bold">Cuenta Corriente en la tienda</h2>
-            <p class="text-sm mb-3">${customer.credit_account_enabled ? 'Habilitada' : 'No disponible'}</p>
+            <p class="text-sm mb-3">${customer.credit_account_enabled ? 'Habilitada' : 'No disponible'} · Saldo de cuenta corriente: ${Formatter.money(customer.current_balance)}</p>
             <button type="button" data-customer-credit class="px-4 py-2 rounded-lg bg-[#0E3A6B] text-white text-sm font-semibold">
               ${customer.credit_account_enabled ? 'Deshabilitar Cuenta Corriente' : 'Habilitar Cuenta Corriente'}
             </button>
           </section>
         ` : ''}
 
+        ${window.app.centralReadOnly ? '<div data-customer-history><p>Cargando compras del cliente…</p></div>' : `
         <!-- Métricas del Cliente -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -426,6 +429,7 @@ export const ClientesView = {
             </table>
           </div>
         </div>
+        `}
       </div>
     `;
 
@@ -434,6 +438,7 @@ export const ClientesView = {
       panel.className = 'bg-white p-5 rounded-xl border border-slate-200 space-y-3';
       container.firstElementChild.children[0].after(panel);
       this.renderInternalWithdrawals(panel, customer);
+      VentasView.renderSalesHistory(container.querySelector('[data-customer-history]'),'all',customer.id,'',true);
     }
     const creditButton = container.querySelector('[data-customer-credit]');
     creditButton?.addEventListener('click', () => this.setStoreCredit(customer, creditButton));
@@ -597,3 +602,4 @@ window.clientesModule = {
     }
   }
 };
+

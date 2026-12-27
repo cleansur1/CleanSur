@@ -59,7 +59,7 @@ function loadArtwork() {
   return artworkPromise;
 }
 
-export function buildOrderRemito(JsPDF, order, profile, artwork) {
+export function buildOrderRemito(JsPDF, order, profile, artwork, options = {}) {
   const doc = new JsPDF({ unit: 'mm', format: 'a4', putOnlyUsedFonts: true, compress: true });
   const [logo, regular, bold] = artwork;
   for (const [style, data] of [['normal', regular], ['bold', bold]]) {
@@ -75,8 +75,8 @@ export function buildOrderRemito(JsPDF, order, profile, artwork) {
 
   const number = text(order.number);
   const orderDate = new Date(order.date);
-  const dateText = Number.isNaN(orderDate.getTime()) ? '' : date.format(orderDate);
-  doc.setProperties({ title: ['Remito', number].filter(Boolean).join(' '), author: 'CleanSur' });
+  const dateText = /^\d{4}-\d{2}-\d{2}$/.test(String(order.date)) ? String(order.date).split('-').reverse().join('/') : Number.isNaN(orderDate.getTime()) ? '' : date.format(orderDate);
+  doc.setProperties({ title: [options.title || 'Remito', number].filter(Boolean).join(' '), author: 'CleanSur' });
   const font = (style, size, color = palette.ink) => doc.setFont('Montserrat', style).setFontSize(size).setTextColor(color);
   const line = (left, top, right) => doc.setDrawColor(palette.border).line(left, top, right, top);
   let y;
@@ -91,7 +91,7 @@ export function buildOrderRemito(JsPDF, order, profile, artwork) {
     doc.text('Insumos de limpieza y descartables', 40, 27);
     doc.text('Caviahue · Copahue, Neuquén', 40, 32);
     font('bold', 16, palette.navy);
-    doc.text('Remito del pedido', 195, 19, { align: 'right' });
+    doc.text(options.title || 'Remito del pedido', 195, 19, { align: 'right' });
     font('bold', 10, palette.blue);
     doc.text(number, 195, 26, { align: 'right' });
     font('normal', 8.5, palette.muted);
@@ -107,7 +107,7 @@ export function buildOrderRemito(JsPDF, order, profile, artwork) {
       doc.setFillColor(palette.soft).roundedRect(15, y, 180, boxHeight, 2, 2, 'F');
       font('bold', 8, palette.navy);
       doc.text('Cliente', 21, y + 6);
-      doc.text('Estado del pedido', 189, y + 6, { align: 'right' });
+      doc.text(options.statusTitle || 'Estado del pedido', 189, y + 6, { align: 'right' });
       font('normal', 10);
       doc.text(customer, 21, y + 12);
       doc.text(status, 189, y + 12, { align: 'right' });
@@ -153,7 +153,7 @@ export function buildOrderRemito(JsPDF, order, profile, artwork) {
   }
   doc.setFillColor(palette.soft).roundedRect(112, y + 6, 83, 17, 2, 2, 'F');
   font('bold', 9, palette.navy);
-  doc.text('Total del pedido', 118, y + 16.5);
+  doc.text(options.totalLabel || 'Total del pedido', 118, y + 16.5);
   font('bold', 13, palette.navy);
   doc.text(amount(order.total), 190, y + 16.5, { align: 'right' });
 
@@ -162,7 +162,7 @@ export function buildOrderRemito(JsPDF, order, profile, artwork) {
     doc.setPage(page);
     line(15, 275, 195);
     font('normal', 7.2, palette.muted);
-    doc.text('Detalle del pedido. Sin validez como factura ni constancia de pago o entrega.', 15, 282);
+    doc.text(options.footer || 'Detalle del pedido. Sin validez como factura ni constancia de pago o entrega.', 15, 282);
     doc.text('Página ' + page + ' de ' + pageCount, 195, 282, { align: 'right' });
   }
   return doc;
@@ -172,4 +172,20 @@ export async function downloadOrderRemito(order, profile) {
   const [JsPDF, artwork] = await Promise.all([loadPdf(), loadArtwork()]);
   const filename = text(order.number).replace(/[^a-zA-Z0-9_-]/g, '') || 'pedido';
   buildOrderRemito(JsPDF, order, profile, artwork).save('CleanSur-Remito-' + filename + '.pdf');
+}
+
+
+// Commercial document, not a new fiscal invoice or payment operation.
+export async function downloadSaleReceipt(row, status) {
+  const [JsPDF, artwork] = await Promise.all([loadPdf(), loadArtwork()]);
+  const filename = text(row.number).replace(/[^a-zA-Z0-9_-]/g, '') || 'venta';
+  const pending = row.is_sale && row.status === 'COMPLETADA' && status === 'Pendiente de pago';
+  const order = {...row, date: row.sale_date || row.created_at, status: pending && row.payment_revision===0 ? status+' (histórico a verificar)' : status,
+    items: (Array.isArray(row.items) ? row.items : []).map(item => ({...item, product_name: item.product_name || item.name || item.product_id}))};
+  buildOrderRemito(JsPDF, order, {name: row.customer}, artwork, {
+    title: row.is_sale ? 'Comprobante de venta' : 'Detalle del pedido',
+    statusTitle: 'Estado de pago',
+    totalLabel: pending ? 'Saldo pendiente' : 'Total',
+    footer: 'Comprobante comercial no fiscal. No reemplaza una factura ARCA.'
+  }).save('CleanSur-Comprobante-' + filename + '.pdf');
 }

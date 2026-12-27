@@ -15,6 +15,8 @@ import { Formatter } from '../models.js';
 import { PedidosView } from './pedidos.js?v=transfer-accreditation-1';
 import { isPaid,isPending,paymentDateToday,isInternalWithdrawal,INTERNAL_WITHDRAWAL_METHOD } from '../sale_payment.js?v=withdrawals-1';
 import { readCentral,readCentralDashboard } from '../supabase_erp_adapter.js';
+import { matchesCustomer, matchesPayment, customerTotals, localSaleRow } from '../customer_sales.js?v=1';
+import { showSaleReceipt } from './sale_receipt.js?v=1';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
 let cartItems = [];
@@ -25,7 +27,7 @@ let paymentMethod = 'Efectivo';
 let saleNotes = '';
 
 export const VentasView = {
-  async renderSalesHistory(container, filter='all') {
+  async renderSalesHistory(container, filter='all', customerId='', initialQuery='', embedded=false) {
     const {STAYCLEAN_SUPABASE_URL,STAYCLEAN_PUBLISHABLE_KEY}=await import('../supabase_public.js');
     const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const token = getAdminSession()?.access_token;
@@ -45,11 +47,36 @@ export const VentasView = {
         const preparing = new Set(db.getOrders().filter(order => !isCancelled(order.status)
           && !order.converted_to_sale_number && String(order.status).toUpperCase() !== 'ENTREGADO')
           .map(order => order.order_number));
-        const cards = rows.map((row, index) => {
-          if (preparing.has(row.number)) return '';
-          if (filter==='pending' && (!row.is_sale || !isPending(row) || row.status!=='COMPLETADA')) return '';
-          if (filter==='paid' && (!row.is_sale || !isPaid(row) || row.status!=='COMPLETADA')) return '';
-          if (filter==='withdrawal' && (!row.is_sale || !isInternalWithdrawal(row) || row.status!=='COMPLETADA')) return '';
+        const customers = db.getCustomers();
+        const eligible = rows.filter(row => !preparing.has(row.number) && (!embedded || (!String(row.channel).startsWith('Prueba') && (row.is_sale || String(row.status).toUpperCase()==='ENTREGADO'))));
+        container.innerHTML = '<section class="rounded-xl border border-slate-200 bg-white p-5"><h2 class="mb-2 font-bold">'+(embedded?'Historial de compras del cliente':'Historial de ventas y pedidos cerrados')+'</h2>' +
+          '<div class="flex flex-wrap gap-3 items-end my-3">'+(embedded?'':'<label class="text-sm flex-1">Buscar cliente<input data-client-search type="search" placeholder="Nombre, CUIT o teléfono" class="block w-full rounded-lg border p-2"></label><label class="text-sm">Cliente específico<select data-client-select class="block w-full rounded-lg border p-2"><option value="">Todos los clientes</option></select></label>')+
+          '<label class="text-sm">Estado de pago <select data-payment-filter class="block rounded-lg border p-2"><option value="all">Todas</option><option value="paid">Pagadas</option><option value="pending">Pendientes de pago</option><option value="withdrawal">Retiros de titular</option></select></label></div>'+
+          '<div data-payment-summary aria-live="polite" class="mb-4"></div><div data-history-list></div></section>';
+        const selector=container.querySelector('[data-payment-filter]'), search=container.querySelector('[data-client-search]'), client=container.querySelector('[data-client-select]'), list=container.querySelector('[data-history-list]');
+        selector.value=filter;
+        if(search)search.value=initialQuery;
+        if(client){
+          for(const c of [...customers].sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'))) client.add(new Option(c.name,c.id));
+          client.value=customerId;
+        }
+        const renderRows=()=>{
+          filter=selector.value;
+          initialQuery=search?.value || '';
+          customerId=embedded?customerId:client?.value || '';
+          const matching=eligible.filter(row=>matchesCustomer(row,initialQuery,customerId,customers));
+          const totals=customerTotals(matching);
+          const summary=container.querySelector('[data-payment-summary]');
+          summary.innerHTML='<div class="grid grid-cols-2 md:grid-cols-4 gap-2">'+[
+            ['Total comprado',totals.sales,'text-slate-800'],
+            ['Pagado',totals.paid,'text-emerald-700'],
+            ['Pendiente de pago ('+totals.pendingCount+')',totals.pending,'text-orange-800'],
+            ['Retiros sin cobro',totals.withdrawals,'text-indigo-800']
+          ].map(([label,amount,color])=>'<div class="rounded-lg border bg-slate-50 p-3"><p class="text-xs text-slate-600">'+label+'</p><strong class="'+color+'">'+Formatter.money(amount)+'</strong></div>').join('')+'</div>'+
+          (totals.unknown?'<p class="text-sm text-amber-800">Pago sin confirmar: '+Formatter.money(totals.unknown)+'</p>':'')+
+          (totals.legacyPending?'<p class="text-xs text-amber-800 mt-2">'+totals.legacyPending+' comprobante(s) pendiente(s) histórico(s) a verificar.</p>':'');
+          const cards = rows.map((row, index) => {
+          if (!matching.includes(row) || !matchesPayment(row,filter)) return '';
           const completed=row.is_sale && row.status==='COMPLETADA';
           const paymentBadge=completed ? isInternalWithdrawal(row) ? '<span class="rounded px-2 py-0.5 bg-indigo-100 text-indigo-800 font-bold">Retiro de titular / Consumo propio · Sin cobro</span>' : isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
           const paymentActions=completed && !isInternalWithdrawal(row) && !row.external_payment ? [['payment','Editar venta','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
@@ -63,36 +90,21 @@ export const VentasView = {
               ${completed && isPending(row) ? '<p class="text-xs text-orange-800">Adeuda '+Formatter.money(Number(row.total))+(row.payment_revision===0?' · Estado histórico a verificar':'')+'</p>' : ''}
             </div>
             <div class="flex flex-wrap gap-2" data-archive-actions>
-              ${[...paymentActions,...(editable ? [['view','Ver','eye'],['edit','Editar pedido','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(completed && !row.external_payment && !row.fiscal_reference && isPending(row) && /^(POS-|VT-)/.test(row.number) ? [['void','Anular venta','trash-2']] : [])])].map(([action,label,icon]) =>
-                `<button type="button" data-history-action="${action}" data-history-row="${index}" aria-label="${label}" title="${label}" class="rounded-lg border p-2 text-[#0E3A6B] hover:bg-sky-50 flex items-center gap-1"><i data-lucide="${icon}" class="h-4 w-4"></i>${['payment','collect'].includes(action)?label:''}</button>`).join('')}
+              ${(embedded ? [['view','Ver comprobante','eye']] : [...paymentActions,...(editable ? [['view','Ver','eye'],['edit','Editar pedido','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(completed && !row.external_payment && !row.fiscal_reference && isPending(row) && /^(POS-|VT-)/.test(row.number) ? [['void','Anular venta','trash-2']] : [])])]).map(([action,label,icon]) =>
+                `<button type="button" data-history-action="${action}" data-history-row="${index}" aria-label="${label}" title="${label}" class="rounded-lg border p-2 text-[#0E3A6B] hover:bg-sky-50 flex items-center gap-1"><i data-lucide="${icon}" class="h-4 w-4"></i>${(embedded || ['payment','collect'].includes(action))?label:''}</button>`).join('')}
             </div>
           </article>`;
         }).join('');
-        container.innerHTML = '<section class="rounded-xl border border-slate-200 bg-white p-5"><h2 class="mb-2 font-bold">Historial de ventas y pedidos cerrados</h2>' +
-          '<label class="block my-3 text-sm">Estado de pago <select data-payment-filter class="rounded-lg border p-2"><option value="all">Todas</option><option value="paid">Pagadas</option><option value="pending">Pendientes de pago</option><option value="withdrawal">Retiros de titular</option></select></label>' +
-          (cards || '<p>No hay ventas para este filtro.</p>') + '</section>';
-        const selector=container.querySelector('[data-payment-filter]');
-        selector.value=filter;
-        selector.onchange=()=>this.renderSalesHistory(container,selector.value);
-        bindArchive(container, 'sales');
+        list.innerHTML = cards || '<p>No hay compras para este filtro.</p>';
+        if(!embedded) bindArchive(list, 'sales');
         window.lucide?.createIcons();
         for (const button of container.querySelectorAll('[data-history-action]')) {
           button.onclick = async () => {
             const row = rows[Number(button.dataset.historyRow)];
             const action = button.dataset.historyAction;
             if (action === 'view') {
-              const detail = document.createElement('div');
-              const items = Array.isArray(row.items) ? row.items : [];
-              detail.innerHTML = `<p>${esc(row.customer)} · ${Formatter.date(row.created_at)}</p>
-                <p>${esc(row.payment_method || 'Sin medio de cobro')} · ${esc(isInternalWithdrawal(row)?'No aplica · Sin cobro':row.payment_status || row.status)}</p>
-                ${row.paid_on ? '<p>Fecha de cobro: '+esc(row.paid_on)+'</p>' : ''}
-                <ul class="my-3 space-y-1 border-y py-3">${items.map(item =>
-                  `<li>${esc(item.quantity)} × ${esc(item.product_name || item.name || item.product_id)}
-                    ${item.unit_price == null ? '' : ' · ' + Formatter.money(Number(item.unit_price)) + ' por unidad'}</li>`).join('')}</ul>
-                <strong>Total ${Formatter.money(Number(row.total))}</strong>
-                ${row.fiscal_reference ? '<p>Referencia ARCA: ' + esc(row.fiscal_reference) + '</p>' : ''}`;
-              const opened = salesDialog('Comprobante ' + row.number, detail);
-              if (row.channel === 'Tienda online') {
+              const opened = showSaleReceipt(row);
+              if (!embedded && row.channel === 'Tienda online') {
                 markOrderReviewed(row.number).catch(() =>
                   window.app.showNotification('No se pudo marcar el pedido como revisado.', 'error'));
               }
@@ -125,7 +137,7 @@ export const VentasView = {
                 const saved=await saveSalePayment(payload,{url:STAYCLEAN_SUPABASE_URL,key:STAYCLEAN_PUBLISHABLE_KEY,getToken:()=>getAdminSession()?.access_token,refresh:refreshAdminSession,restore:restoreAdminSession});
                 window.app.showNotification(saved.reconciled?'Estado de pago verificado en Supabase':'Estado de pago actualizado','success');
                 await this.refreshCentralSales();
-                await this.renderSalesHistory(container,filter);
+                await this.renderSalesHistory(container,filter,customerId,initialQuery,embedded);
               }catch(error){await salesDialog('No se pudo guardar',error.message);}finally{button.disabled=false;}
               return;
             }
@@ -151,16 +163,21 @@ export const VentasView = {
               });
               if (!response.ok) throw Error((await response.json()).message || 'No se pudo guardar.');
               if (action === 'void') await this.refreshCentralSales();
-              await this.renderSalesHistory(container,filter);
+              await this.renderSalesHistory(container,filter,customerId,initialQuery,embedded);
             } catch (error) {
               await salesDialog('No se pudo guardar', error.message);
             }
           };
         }
+        };
+        selector.onchange=renderRows;
+        if(search)search.oninput=renderRows;
+        if(client)client.onchange=()=>{if(search)search.value='';renderRows();};
+        renderRows();
     } catch (error) {
       container.innerHTML = '<section class="rounded-xl border bg-white p-5"><p role="alert"></p><button type="button" data-retry-sales class="mt-2 text-blue-700 underline">Reintentar</button></section>';
       container.querySelector('[role="alert"]').textContent = error.message;
-      container.querySelector('[data-retry-sales]').onclick = () => this.renderSalesHistory(container);
+      container.querySelector('[data-retry-sales]').onclick = () => this.renderSalesHistory(container,filter,customerId,initialQuery,embedded);
     }
   },
   async refreshCentralSales() {
@@ -196,7 +213,7 @@ export const VentasView = {
       const localSales = container.querySelector('[data-local-sales]');
       if (localSales) this.renderSalesList(localSales, sales);
       PedidosView.render(container.querySelector('[data-local-orders]'));
-      this.renderSalesHistory(container.querySelector('[data-sales-history]'),params.action==='pending'?'pending':'all');
+      this.renderSalesHistory(container.querySelector('[data-sales-history]'),params.action==='pending'?'pending':'all',params.customerId || '');
       if (params.action === 'prepare') {
         const preparation = container.querySelector('[data-order-preparation]');
         requestAnimationFrame(() => preparation.scrollIntoView({ block: 'start' }));
@@ -835,67 +852,7 @@ window.ventasModule = {
     const sale = db.getSale(saleId);
     if (!sale) return;
 
-    const modal = document.getElementById('ticketModal');
-    const content = document.getElementById('ticketModalContent');
-    if (!modal || !content) return;
-
-    content.innerHTML = `
-      <div class="text-center pb-2 border-b border-dashed border-slate-300">
-        <div class="font-bold text-sm">LIMPIEZA CAVIAHUE</div>
-        <div class="text-[10px]">Insumos Descartables & Químicos</div>
-        <div class="text-[10px]">Av. Los Pehuenes s/n - Caviahue, Neuquén</div>
-        <div class="text-[10px]">CUIT: 30-71894215-4 • IVA Resp. Inscripto</div>
-      </div>
-
-      <div class="py-2 border-b border-dashed border-slate-300 space-y-0.5 text-[11px]">
-        <div>COMPROBANTE: <span class="font-bold">${sale.sale_number}</span></div>
-        <div>FECHA: ${Formatter.dateTime(sale.created_at || sale.date)}</div>
-        <div>CLIENTE: <span class="font-bold">${sale.customer_name}</span></div>
-        <div>FORMA DE PAGO: <span class="font-semibold">${sale.payment_method}</span></div>
-        <div>VENDEDOR: ${sale.user_name || 'Esteban Caviahue'}</div>
-      </div>
-
-      <div class="py-2 border-b border-dashed border-slate-300 space-y-1">
-        ${(sale.items || []).map(it => `
-          <div class="flex justify-between items-start text-[11px]">
-            <div class="max-w-[200px]">
-              <div>${it.product_name}</div>
-              <div class="text-[10px] text-slate-500">${it.quantity} x ${Formatter.money(it.unit_price)}</div>
-            </div>
-            <div class="font-bold">${Formatter.money(it.subtotal)}</div>
-          </div>
-        `).join('')}
-      </div>
-
-      <div class="py-2 space-y-1 text-[11px]">
-        <div class="flex justify-between">
-          <span>Subtotal:</span>
-          <span>${Formatter.money(sale.subtotal)}</span>
-        </div>
-        ${sale.discount_amount > 0 ? `
-          <div class="flex justify-between text-rose-600">
-            <span>Descuento:</span>
-            <span>- ${Formatter.money(sale.discount_amount)}</span>
-          </div>
-        ` : ''}
-        <div class="flex justify-between">
-          <span>IVA (21%):</span>
-          <span>${Formatter.money(sale.vat_amount)}</span>
-        </div>
-        <div class="flex justify-between text-sm font-bold pt-1 border-t border-dashed border-slate-400">
-          <span>TOTAL:</span>
-          <span>${Formatter.money(sale.total)}</span>
-        </div>
-      </div>
-
-      <div class="text-center pt-2 text-[10px] text-slate-500 border-t border-dashed border-slate-300">
-        ¡Gracias por elegir Limpieza Caviahue!<br>
-        Envíos a domicilio en Caviahue y Copahue.
-      </div>
-    `;
-
-    modal.classList.remove('hidden');
-    if (window.lucide) window.lucide.createIcons();
+    return showSaleReceipt(localSaleRow(sale));
   },
 
   promptCancelSale(saleId) {
@@ -913,4 +870,5 @@ window.ventasModule = {
     }
   }
 };
+
 

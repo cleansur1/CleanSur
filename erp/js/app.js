@@ -7,12 +7,12 @@ import { db } from './db.js';
 import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } from './supabase_admin.js';
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
 import { DashboardView } from './views/dashboard.js?v=withdrawals-1';
-import { VentasView } from './views/ventas.js?v=payment-save-2';
+import { VentasView } from './views/ventas.js?v=customer-history-1';
 import { ComprasView } from './views/compras.js?v=product-status-1';
 import { ProductosView } from './views/productos.js?v=product-status-1';
 import { StockView } from './views/stock.js?v=product-status-1';
 import { PreciosView } from './views/precios.js?v=6.0';
-import { ClientesView } from './views/clientes.js?v=cost-list-save-2';
+import { ClientesView } from './views/clientes.js?v=customer-history-1';
 import { CuentasCorrientesView } from './views/cuentas_corrientes.js?v=6.0';
 import { ComparadorView } from './views/comparador.js?v=product-status-1';
 import { ReposicionView } from './views/reposicion.js?v=product-status-1';
@@ -548,7 +548,7 @@ function bootCentralReadOnly() {
           const salesControl = ['ventas', 'pedidos'].includes(app.currentRoute) &&
             (control.matches('[data-new-sale], [data-retry-sales], [data-pos-add], #btnConfirmSale, [data-history-action]') ||
               handler.startsWith('window.pedidosModule.convertOrder(') || handler.startsWith('window.pedidosModule.cancelOrder(') || handler.startsWith('window.ventasModule.removeFromCart('));
-          if ((app.currentRoute === "caja" && control.matches("[data-cash-action]")) || fiscalControl || archiveControl || salesControl || purchaseOrderControl || safeNavigation || (app.currentRoute === 'clientes' && control.matches('[data-customer-credit], [data-customer-withdrawal], [data-save-cost-list]')) || supplierProfileControl || profileControl || storeControl || priceControl || productStateControl || stockControl || ocrReadControl || purchaseControl || (app.currentRoute === 'stock' && control.closest('#adjustStockModal'))) return;
+          if ((app.currentRoute === "caja" && control.matches("[data-cash-action]")) || fiscalControl || archiveControl || salesControl || purchaseOrderControl || safeNavigation || (app.currentRoute === 'clientes' && control.matches('[data-customer-credit], [data-customer-withdrawal], [data-save-cost-list], [data-retry-sales], [data-history-action="view"]')) || supplierProfileControl || profileControl || storeControl || priceControl || productStateControl || stockControl || ocrReadControl || purchaseControl || (app.currentRoute === 'stock' && control.closest('#adjustStockModal'))) return;
           e.preventDefault(); e.stopImmediatePropagation();
           alert('Esta operación todavía no está habilitada en el ERP de CleanSur.');
         }
@@ -573,4 +573,5 @@ function boot() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
 
