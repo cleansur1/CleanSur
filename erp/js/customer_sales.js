@@ -1,3 +1,4 @@
+import {receiptBalance,receiptTotal,receiptPaid} from './receipt_balance.js?v=1';
 import { isPaid, isPending, isInternalWithdrawal, financialTotals } from './sale_payment.js?v=withdrawals-1';
 import { isCancelled } from './views/archive.js?v=2';
 
@@ -12,17 +13,20 @@ export function matchesCustomer(row, query, customerId, customers = []) {
 export function paymentLabel(row) {
   if (isCancelled(row.status)) return 'Anulado · No exigible';
   if (isInternalWithdrawal(row)) return 'Retiro de titular · Sin cobro';
-  if (isPaid(row)) return 'Pagado';
+  if (isPaid(row)) return receiptBalance(row)>0?'Saldo adicional pendiente':receiptBalance(row)<0?'Saldo a devolver':'Pagado';
   if (isPending(row)) return 'Pendiente de pago';
   return 'Pago sin confirmar';
 }
 export function matchesPayment(row, filter) {
   if (filter === 'all') return true;
   if (!row.is_sale || row.status !== 'COMPLETADA') return false;
-  return filter === 'paid' ? isPaid(row) : filter === 'pending' ? isPending(row) : filter === 'withdrawal' ? isInternalWithdrawal(row) : false;
+  return filter === 'paid' ? isPaid(row)&&receiptBalance(row)===0 : filter === 'pending' ? isPending(row)||receiptBalance(row)>0 : filter === 'withdrawal' ? isInternalWithdrawal(row) : false;
 }
 export function customerTotals(rows) {
-  return financialTotals(rows.filter(row => row.is_sale).map(row => ({...row, date: row.sale_date})));
+  const selected=rows.filter(row=>row.is_sale&&row.status==='COMPLETADA');
+  const totals=financialTotals(selected.map(row=>({...row,date:row.sale_date})));
+  const debts=selected.filter(row=>receiptBalance(row)>0);
+  return {...totals,sales:selected.filter(row=>!isInternalWithdrawal(row)).reduce((n,r)=>n+receiptTotal(r),0),pending:debts.reduce((n,r)=>n+receiptBalance(r),0),pendingCount:debts.length,refund:selected.reduce((n,r)=>n+Math.max(0,-receiptBalance(r)),0)};
 }
 export function localSaleRow(sale) {
   return {...sale, number: sale.sale_number, customer: sale.customer_name, sale_date: sale.date, is_sale: true};

@@ -1,9 +1,13 @@
 import { Formatter } from '../models.js';
-import { downloadSaleReceipt } from '../order_remito.js?v=receipt-1';
-import { paymentLabel, escapeHtml as esc } from '../customer_sales.js?v=1';
+import { downloadSaleReceipt } from '../order_remito.js?v=receipt-edit-1';
+import { paymentLabel, escapeHtml as esc } from '../customer_sales.js?v=receipt-edit-1';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
-export function showSaleReceipt(row) {
+import {receiptTotal,receiptOriginal,receiptPaid,receiptBalance,receiptAdjusted} from '../receipt_balance.js?v=1';
+
+export function showSaleReceipt(row, allowEdit=false) {
+  let editing=false;
+  const balance=receiptBalance(row);
   const detail = document.createElement('div');
   const items = Array.isArray(row.items) ? row.items : [];
   const status = paymentLabel(row);
@@ -17,7 +21,9 @@ export function showSaleReceipt(row) {
       <span>${esc(item.quantity)} × ${esc(item.product_name || item.name || item.product_id)} ${esc(item.unit_name || '')} ${esc(item.aroma || '')}
       ${item.unit_price == null ? '' : '<br><span class="text-xs">'+Formatter.money(Number(item.unit_price))+' por unidad</span>'}</span>
       <strong>${item.subtotal == null ? '—' : Formatter.money(Number(item.subtotal))}</strong></li>`).join('')}</ul>
-    <p class="text-right text-lg font-bold">${row.is_sale && row.status==='COMPLETADA' && status==='Pendiente de pago'?'Saldo pendiente':'Total'}: ${Formatter.money(Number(row.total))}</p>
+    <p class="text-right text-lg font-bold">${row.is_sale && row.status==='COMPLETADA' && status==='Pendiente de pago'?'Saldo pendiente':'Total'}: ${Formatter.money(receiptTotal(row))}</p>
+    ${receiptAdjusted(row)?`<div class="rounded-lg border p-3"><p>Importe original: ${Formatter.money(receiptOriginal(row))}</p><p>Diferencia respecto del original: ${Formatter.money(receiptTotal(row)-receiptOriginal(row))}</p><p>Ya cobrado: ${Formatter.money(receiptPaid(row))}</p><p class="font-bold">${balance>0?'El cliente debe '+Formatter.money(balance):balance<0?'A devolver al cliente '+Formatter.money(-balance):'Sin saldo pendiente'}</p></div>`:''}
+    ${allowEdit&&row.receipt_editable?'<button type="button" data-receipt-edit class="w-full rounded-lg border border-sky-700 px-4 py-3 font-bold text-sky-800">Editar productos del comprobante</button>':''}
     ${row.fiscal_reference ? '<p>Referencia ARCA: '+esc(row.fiscal_reference)+'</p>' : ''}
     <p class="text-xs text-slate-500">Comprobante comercial no fiscal.</p>
     <button type="button" data-receipt-download class="w-full rounded-lg bg-[#0E3A6B] px-4 py-3 font-bold text-white">Descargar comprobante membretado (PDF)</button>
@@ -31,5 +37,8 @@ export function showSaleReceipt(row) {
     catch(error){feedback.textContent=error.message || 'No se pudo generar el PDF.';}
     finally{button.disabled=false;}
   };
-  return salesDialog('Comprobante '+row.number, detail);
+  const edit=detail.querySelector('[data-receipt-edit]');
+  if(edit)edit.onclick=()=>{editing=true;detail.closest('dialog').close();};
+  return salesDialog('Comprobante '+row.number, detail).then(()=>editing);
 }
+

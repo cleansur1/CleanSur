@@ -7,7 +7,7 @@ import { db } from './db.js';
 import { signInAdmin, signOutAdmin, restoreAdminSession, refreshAdminSession } from './supabase_admin.js';
 import { readCentral, readCentralDashboard, centralTables } from './supabase_erp_adapter.js?v=order-alert-1';
 import { DashboardView } from './views/dashboard.js?v=actual-combo-cost-1';
-import { VentasView } from './views/ventas.js?v=aroma-stock-1';
+import { VentasView } from './views/ventas.js?v=receipt-edit-1';
 import { ComprasView } from './views/compras.js?v=product-status-1';
 import { ProductosView } from './views/productos.js?v=product-status-1';
 import { StockView } from './views/stock.js?v=product-status-1';
@@ -573,6 +573,7 @@ function boot() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
 
 
 

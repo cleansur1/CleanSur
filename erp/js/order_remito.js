@@ -1,3 +1,4 @@
+import {receiptTotal,receiptOriginal,receiptPaid,receiptBalance,receiptAdjusted} from './receipt_balance.js?v=1';
 const pdfSource = 'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js';
 const pdfIntegrity = 'sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3';
 let pdfLibrary;
@@ -147,7 +148,8 @@ export function buildOrderRemito(JsPDF, order, profile, artwork, options = {}) {
     y += height;
   }
 
-  if (y + 24 > 269) {
+  const summary=options.adjustment;
+  if (y + (summary?60:24) > 269) {
     doc.addPage();
     header(false, false);
   }
@@ -156,6 +158,13 @@ export function buildOrderRemito(JsPDF, order, profile, artwork, options = {}) {
   doc.text(options.totalLabel || 'Total del pedido', 118, y + 16.5);
   font('bold', 13, palette.navy);
   doc.text(amount(order.total), 190, y + 16.5, { align: 'right' });
+
+  if(summary){
+    y+=30;
+    font('normal',9,palette.navy);
+    const rows=[['Importe original',summary.original],['Diferencia respecto del original',summary.difference],['Ya cobrado',summary.paid],[summary.balance>0?'Saldo a cobrar':summary.balance<0?'Saldo a devolver':'Saldo pendiente',Math.abs(summary.balance)]];
+    for(const [label,value] of rows){doc.text(label,116,y);doc.text(amount(value),190,y,{align:'right'});y+=6;}
+  }
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page++) {
@@ -180,12 +189,14 @@ export async function downloadSaleReceipt(row, status) {
   const [JsPDF, artwork] = await Promise.all([loadPdf(), loadArtwork()]);
   const filename = text(row.number).replace(/[^a-zA-Z0-9_-]/g, '') || 'venta';
   const pending = row.is_sale && row.status === 'COMPLETADA' && status === 'Pendiente de pago';
-  const order = {...row, date: row.sale_date || row.created_at, status: pending && row.payment_revision===0 ? status+' (histórico a verificar)' : status,
+  const order = {...row, total:receiptTotal(row), date: row.sale_date || row.created_at, status: pending && row.payment_revision===0 ? status+' (histórico a verificar)' : status,
     items: (Array.isArray(row.items) ? row.items : []).map(item => ({...item, product_name: item.product_name || item.name || item.product_id}))};
   buildOrderRemito(JsPDF, order, {name: row.customer}, artwork, {
     title: row.is_sale ? 'Comprobante de venta' : 'Detalle del pedido',
     statusTitle: 'Estado de pago',
-    totalLabel: pending ? 'Saldo pendiente' : 'Total',
+    totalLabel: receiptAdjusted(row) ? 'Total actualizado' : pending ? 'Saldo pendiente' : 'Total',
+    adjustment: receiptAdjusted(row)?{original:receiptOriginal(row),difference:receiptTotal(row)-receiptOriginal(row),paid:receiptPaid(row),balance:receiptBalance(row)}:null,
     footer: 'Comprobante comercial no fiscal. No reemplaza una factura ARCA.'
   }).save('CleanSur-Comprobante-' + filename + '.pdf');
 }
+

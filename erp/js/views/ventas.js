@@ -1,3 +1,5 @@
+import {receiptTotal,receiptBalance} from '../receipt_balance.js?v=1';
+import {editSaleReceipt} from './sale_receipt_edit.js?v=1';
 import { loadComboAromaOptions,isCombo,comboRequirements,validComboSelection,selectionKey,selectionLabel,comboAromaFields,readComboSelection,loadAromaStock,isTrackedAroma,directAromaRequirement } from '../combo_aromas.js?v=aroma-stock-1';
 import { staffPresentations, presentationOptions } from '../presentations.js?v=1';
 let posPresentations=[];
@@ -16,8 +18,8 @@ import { Formatter } from '../models.js';
 import { PedidosView } from './pedidos.js?v=transfer-accreditation-1';
 import { isPaid,isPending,paymentDateToday,isInternalWithdrawal,INTERNAL_WITHDRAWAL_METHOD } from '../sale_payment.js?v=withdrawals-1';
 import { readCentral,readCentralDashboard } from '../supabase_erp_adapter.js';
-import { matchesCustomer, matchesPayment, customerTotals, localSaleRow } from '../customer_sales.js?v=1';
-import { showSaleReceipt } from './sale_receipt.js?v=1';
+import { matchesCustomer, matchesPayment, customerTotals, localSaleRow } from '../customer_sales.js?v=receipt-edit-1';
+import { showSaleReceipt } from './sale_receipt.js?v=receipt-edit-1';
 import { editSaleAroma } from './sale_aroma_edit.js?v=aroma-stock-1';
 import { salesDialog } from './sales_dialog.js?v=store-account-1';
 
@@ -75,22 +77,23 @@ export const VentasView = {
             ['Pendiente de pago ('+totals.pendingCount+')',totals.pending,'text-orange-800'],
             ['Retiros sin cobro',totals.withdrawals,'text-indigo-800']
           ].map(([label,amount,color])=>'<div class="rounded-lg border bg-slate-50 p-3"><p class="text-xs text-slate-600">'+label+'</p><strong class="'+color+'">'+Formatter.money(amount)+'</strong></div>').join('')+'</div>'+
+          (totals.refund?'<p class="text-sm text-indigo-800">A devolver a clientes: '+Formatter.money(totals.refund)+'</p>':'')+
           (totals.unknown?'<p class="text-sm text-amber-800">Pago sin confirmar: '+Formatter.money(totals.unknown)+'</p>':'')+
           (totals.legacyPending?'<p class="text-xs text-amber-800 mt-2">'+totals.legacyPending+' comprobante(s) pendiente(s) histórico(s) a verificar.</p>':'');
           const cards = rows.map((row, index) => {
           if (!matching.includes(row) || !matchesPayment(row,filter)) return '';
           const completed=row.is_sale && row.status==='COMPLETADA';
-          const paymentBadge=completed ? isInternalWithdrawal(row) ? '<span class="rounded px-2 py-0.5 bg-indigo-100 text-indigo-800 font-bold">Retiro de titular / Consumo propio · Sin cobro</span>' : isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
+          const paymentBadge=completed ? isInternalWithdrawal(row) ? '<span class="rounded px-2 py-0.5 bg-indigo-100 text-indigo-800 font-bold">Retiro de titular / Consumo propio · Sin cobro</span>' : isPaid(row) && receiptBalance(row)!==0 ? '<span class="rounded px-2 py-0.5 bg-amber-100 text-amber-800 font-bold">'+(receiptBalance(row)>0?'Saldo adicional pendiente':'Saldo a devolver')+'</span>' : isPaid(row) ? '<span class="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold">Pagado</span>' : isPending(row) ? '<span class="rounded px-2 py-0.5 bg-orange-100 text-orange-800 font-bold">Pendiente de pago</span>' : '<span class="rounded px-2 py-0.5 bg-slate-100">Pago sin confirmar</span>' : '';
           const aromaActions=completed && !row.fiscal_reference ? [['aroma','Editar aromas','pencil']] : [];
-          const paymentActions=completed && !isInternalWithdrawal(row) && !row.external_payment ? [['payment','Editar venta','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
+          const paymentActions=completed && !isInternalWithdrawal(row) && !row.external_payment && (isPending(row)||receiptBalance(row)===0) ? [['payment','Editar pago','pencil'],...(isPending(row)?[['collect','Registrar cobro','wallet']]:[])] : [];
           const editable = !row.is_sale && (row.channel === 'Tienda online' || String(row.number).startsWith('VT-PED-'))
             && !row.fiscal_reference && !['CANCELADO', 'ANULADA'].includes(row.status)
             && (!row.payment_status || row.payment_status === 'PENDIENTE');
           return `<article data-archive-row ${isCancelled(row.status) ? `data-archive-id="${esc(row.number)}"` : ''} class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 py-3">
             <div><strong>${esc(row.number)} · ${esc(row.customer)}</strong>
-              <p class="text-xs text-slate-600">${esc(row.is_sale && String(row.number).startsWith('VT-')?'Pedido convertido':row.channel)} · ${Formatter.money(Number(row.total))} · <span class="rounded px-2 py-0.5 font-semibold ${statusColor(row.status)}">${esc(row.status)}</span> · ${esc(row.sale_date || '')} ${paymentBadge}</p>
+              <p class="text-xs text-slate-600">${esc(row.is_sale && String(row.number).startsWith('VT-')?'Pedido convertido':row.channel)} · ${Formatter.money(receiptTotal(row))} · <span class="rounded px-2 py-0.5 font-semibold ${statusColor(row.status)}">${esc(row.status)}</span> · ${esc(row.sale_date || '')} ${paymentBadge}</p>
               ${row.external_payment ? '<p class="text-xs text-slate-500">Pago gestionado por su circuito original</p>' : ''}
-              ${completed && isPending(row) ? '<p class="text-xs text-orange-800">Adeuda '+Formatter.money(Number(row.total))+(row.payment_revision===0?' · Estado histórico a verificar':'')+'</p>' : ''}
+              ${completed && receiptBalance(row)>0 ? '<p class="text-xs text-orange-800">Adeuda '+Formatter.money(receiptBalance(row))+(row.payment_revision===0?' · Estado histórico a verificar':'')+'</p>' : completed&&receiptBalance(row)<0?'<p class="text-xs text-indigo-800">A devolver '+Formatter.money(-receiptBalance(row))+'</p>':''}
             </div>
             <div class="flex flex-wrap gap-2" data-archive-actions>
               ${(embedded ? [['view','Ver comprobante','eye']] : [...paymentActions,...aromaActions,...(editable ? [['view','Ver','eye'],['edit','Editar pedido','pencil'],['void','Eliminar (anular)','trash-2']] : [['view','Ver','eye'], ...(completed && !row.external_payment && !row.fiscal_reference && isPending(row) && /^(POS-|VT-)/.test(row.number) ? [['void','Anular venta','trash-2']] : [])])]).map(([action,label,icon]) =>
@@ -106,12 +109,18 @@ export const VentasView = {
             const row = rows[Number(button.dataset.historyRow)];
             const action = button.dataset.historyAction;
             if (action === 'view') {
-              const opened = showSaleReceipt(row);
+              const opened = showSaleReceipt(row,true);
               if (!embedded && row.channel === 'Tienda online') {
                 markOrderReviewed(row.number).catch(() =>
                   window.app.showNotification('No se pudo marcar el pedido como revisado.', 'error'));
               }
-              await opened;
+              if(await opened){
+                try{if(await editSaleReceipt(row,db.getProducts(),{url:STAYCLEAN_SUPABASE_URL,key:STAYCLEAN_PUBLISHABLE_KEY,token:getAdminSession()?.access_token})){
+                  window.app.showNotification('Comprobante actualizado y stock conciliado','success');
+                  await this.refreshCentralSales();
+                  await this.renderSalesHistory(container,filter,customerId,initialQuery,embedded);
+                }}catch(error){await salesDialog('No se pudo editar',error.message);}
+              }
               return;
             }
             if (action==='aroma') {
@@ -901,6 +910,7 @@ window.ventasModule = {
     }
   }
 };
+
 
 
 

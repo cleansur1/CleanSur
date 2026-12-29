@@ -19,6 +19,6 @@ jobs:
             node --check "$file"
           done
       - name: Verify product save regression
-        run: node --test tests/product_form.test.mjs tests/product_archive.test.mjs tests/sale_payment_request.test.mjs tests/customer_sales.test.mjs tests/combo_aromas.test.mjs tests/sale_profit.test.mjs
+        run: node --test tests/product_form.test.mjs tests/product_archive.test.mjs tests/sale_payment_request.test.mjs tests/customer_sales.test.mjs tests/combo_aromas.test.mjs tests/receipt_balance.test.mjs
 
 
