@@ -78,7 +78,7 @@ async function saveInvoice(pending: Pending, cae: string, expiration: string) {
   return data;
 }
 
-async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: boolean, confirmedTransfer = false) {
+async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: boolean, confirmedTransfer = false, posExpectedTotal?: number) {
   if (!cfg.production) throw new ArcaError("El punto 00005 debe estar configurado en producción para esta operación.");
   const existing = await service.from("arca_invoices").select("*").eq("sale_id", saleId).maybeSingle();
   if (existing.error) throw new ArcaError("No se pudo consultar el historial fiscal.");
@@ -103,10 +103,14 @@ async function fiscalize(cfg: Config, saleId: string, iva: number, reconcile: bo
   }
 
   if (!confirmedTransfer && Deno.env.get("ARCA_FIRST_SALE_ID") !== saleId) throw new ArcaError("Esta venta todavía requiere autorización para emitir en ARCA.");
-  const { data: sale, error } = await service.from("sales").select("status,total,customer_cuit_dni,arca_invoice_id")
+  const { data: sale, error } = await service.from("sales").select("status,total,customer_cuit_dni,arca_invoice_id,payment_method,payment_status")
     .eq("id", saleId).maybeSingle();
   if (error || !sale || sale.status !== "COMPLETADA" || sale.arca_invoice_id || !(Number(sale.total) > 0)) {
     throw new ArcaError("La venta debe estar completada y pendiente de facturación.");
+  }
+  if (posExpectedTotal !== undefined && (sale.payment_method !== "Transferencia Bancaria" ||
+    sale.payment_status !== "PAGADO" || Number(sale.total) !== posExpectedTotal)) {
+    throw new ArcaError("La venta o la acreditación cambió. Volvé a revisar el importe.");
   }
   const doc = String(sale.customer_cuit_dni ?? "").replace(/[.\s-]/g, "");
   const anonymousConsumer = iva === 5 && doc === "" && Number(sale.total) < 10_000_000;
@@ -199,6 +203,35 @@ async function invoiceTransfer(orderId: string) {
   return { state: "invoiced", invoice };
 }
 
+async function invoicePosTransfer(saleId: string, expectedTotal: number) {
+  const { data: sale, error } = await service.from("sales")
+    .select("id,sale_number,status,payment_method,payment_status,total,customer_cuit_dni,customer_id,receipt_adjusted_total")
+    .eq("id", saleId).maybeSingle();
+  if (error || !sale || !/^POS-/i.test(sale.sale_number) || sale.status !== "COMPLETADA" ||
+    sale.payment_method !== "Transferencia Bancaria" || sale.payment_status !== "PAGADO" ||
+    !Number.isFinite(expectedTotal) || expectedTotal <= 0 || Number(sale.total) !== expectedTotal ||
+    (sale.receipt_adjusted_total != null && Number(sale.receipt_adjusted_total) !== expectedTotal)) {
+    throw new ArcaError("La venta directa debe estar completada, pagada por transferencia y sin diferencias pendientes.");
+  }
+  const linked = await service.from("orders").select("id").eq("converted_to_sale_number", sale.sale_number).limit(1);
+  if (linked.error || linked.data?.length) throw new ArcaError("Esta venta requiere el flujo de acreditación del pedido.");
+  const pending = await service.from("arca_pending_invoices").select("sale_id").eq("sale_id", sale.id).maybeSingle();
+  if (pending.error) throw new ArcaError("No se pudo consultar si existe una solicitud fiscal.");
+  if (!pending.data) {
+    const customer = sale.customer_id ? await service.from("customers").select("cuit_dni")
+      .eq("id", sale.customer_id).maybeSingle() : { data: null, error: null };
+    if (customer.error) throw new ArcaError("No se pudo consultar la identificación fiscal del receptor.");
+    const normalized = (doc: unknown) => String(doc ?? "").replace(/[.\s-]/g, "");
+    const saleDoc = normalized(sale.customer_cuit_dni);
+    const customerDoc = normalized(customer.data?.cuit_dni);
+    if ((saleDoc && !/^\d{7,8}$/.test(saleDoc)) || (customerDoc && customerDoc !== saleDoc)) {
+      throw new ArcaError("Revisá la identificación y condición fiscal del receptor antes de emitir como Consumidor Final.");
+    }
+  }
+  const invoice = await fiscalize(config(), sale.id, 5, Boolean(pending.data), true, expectedTotal);
+  return { state: "invoiced", invoice };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return reply({ error: "Método no permitido." }, 405);
@@ -210,8 +243,16 @@ Deno.serve(async (req) => {
     const access = await service.from("staff_access").select("role").eq("user_id", data.user.id).eq("active", true).maybeSingle();
     if (access.error || access.data?.role !== "ADMIN") return reply({ error: "Acceso fiscal restringido." }, 403);
     const body = await req.json().catch(() => null);
-    if (!body || !["status", "issue", "reconcile", "transfer_list", "transfer_confirm", "transfer_invoice"].includes(body.action)) return reply({ error: "Acción inválida." }, 400);
+    if (!body || !["status", "issue", "reconcile", "transfer_list", "transfer_confirm", "transfer_invoice", "pos_transfer_invoice"].includes(body.action)) return reply({ error: "Acción inválida." }, 400);
     if (body.action === "transfer_list") return reply({ orders: await transferOrders() });
+    if (body.action === "pos_transfer_invoice") {
+      if (typeof body.saleId !== "string" || !body.saleId || body.saleId.length > 150 ||
+        typeof body.expectedTotal !== "number" || !Number.isFinite(body.expectedTotal) ||
+        body.expectedTotal <= 0 || body.confirmed !== true) {
+        return reply({ error: "Confirmación e importe de la venta requeridos." }, 400);
+      }
+      return reply(await invoicePosTransfer(body.saleId, body.expectedTotal));
+    }
     if (body.action === "transfer_confirm" || body.action === "transfer_invoice") {
       if (typeof body.orderId !== "string" || !body.orderId || body.orderId.length > 150) {
         return reply({ error: "Pedido inválido." }, 400);
