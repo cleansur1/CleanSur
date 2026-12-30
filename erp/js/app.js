@@ -25,7 +25,7 @@ import { ConfiguracionView } from './views/configuracion.js?v=6.0';
 import { UsuariosView } from './views/usuarios.js?v=6.1';
 import { OcrFacturasView } from './views/ocr_facturas.js?v=invoice-dialogs-1';
 import { CajaView } from './views/caja.js?v=receivables-1';
-import { ArcaView } from './views/arca.js?v=fiscal-dialogs-1';
+import { ArcaView } from './views/arca.js?v=pos-transfer-invoice-1';
 import { TiendaView } from './views/tienda.js?v=product-status-1';
 
 class App {
