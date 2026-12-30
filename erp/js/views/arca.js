@@ -35,7 +35,7 @@ async function renderTransfers(container, invoiceRequest = authorizedInvoices())
   try {
     const [{ orders }, sales, invoices] = await Promise.all([
       arca('transfer_list'),
-      call('/rest/v1/sales?' + new URLSearchParams({select:'id,sale_number,date,customer_name,total,status,payment_status,items',payment_method:'eq.Transferencia Bancaria',order:'date.desc'})),
+      call('/rest/v1/sales?' + new URLSearchParams({select:'id,sale_number,date,customer_name,total,status,payment_status,items,receipt_adjusted_total',payment_method:'eq.Transferencia Bancaria',order:'date.desc'})),
       invoiceRequest
     ]);
     if (!container.isConnected) return;
@@ -144,6 +144,38 @@ async function renderTransfers(container, invoiceRequest = authorizedInvoices())
               await renderTransfers(container);
               message.textContent = status;
     
+            } catch (error) {
+              message.textContent = error.message;
+            } finally { button.disabled = false; }
+          };
+        } else if (!order && !invoice && state === 'paid' && sale?.status === 'COMPLETADA' &&
+          /^POS-/i.test(sale.sale_number) && Number(sale.total) > 0) {
+          const button = document.createElement('button');
+          button.type = 'submit';
+          button.className = 'rounded-lg bg-[#0E3A6B] px-3 py-2 font-semibold text-white';
+          button.textContent = 'Emitir Factura C';
+          row.append(button);
+          if (sale.receipt_adjusted_total != null && Number(sale.receipt_adjusted_total) !== Number(sale.total)) {
+            button.disabled = true;
+            const warning = document.createElement('p');
+            warning.textContent = 'Conciliá la diferencia del comprobante antes de facturar.';
+            row.append(warning);
+          }
+          row.onsubmit = async event => {
+            event.preventDefault();
+            if (button.disabled || button.hidden) return;
+            button.disabled = true;
+            try {
+              if (!await salesDialog('Emitir Factura C',
+                '¿Confirmás que se acreditó la transferencia de ' + Formatter.money(Number(sale.total)) +
+                ' correspondiente a ' + sale.sale_number + ' y que el receptor es Consumidor Final? Se solicitará una factura real a ARCA.',
+                'Solicitar CAE') || !row.isConnected) return;
+              message.textContent = '';
+              await refreshAdminSession();
+              const result = await arca('pos_transfer_invoice', { saleId: sale.id, expectedTotal: Number(sale.total), confirmed: true });
+              if (result.state !== 'invoiced') throw new Error('La factura no fue autorizada. Revisá la operación.');
+              await renderTransfers(container);
+              message.textContent = 'Factura C autorizada por ARCA.';
             } catch (error) {
               message.textContent = error.message;
             } finally { button.disabled = false; }
