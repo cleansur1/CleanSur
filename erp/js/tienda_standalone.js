@@ -7,7 +7,7 @@ import { publicPresentations } from './presentations.js?v=1';
 // StayClean - Distribuidora Limpieza y Descartables (voltra.com.ar inspired)
 import { db } from './db.js';
 import { Formatter } from './models.js';
-import { staycleanPublicCatalogWithCategories, staycleanPublicCatalogAromas, staycleanAuthSignUp, staycleanAuthSignIn, staycleanAuthSignOut, staycleanAuthReset, staycleanAuthUpdatePassword, staycleanAuthToken, staycleanCustomerProfile, staycleanCustomerRpc, staycleanCustomerOrders, staycleanAuthenticatedOrder, STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from './supabase_public.js?v=catalog-categories-1';
+import { staycleanPublicCatalogWithCategories, staycleanPublicCatalogAromas, staycleanAuthSignUp, staycleanAuthResend, staycleanAuthSignIn, staycleanAuthSignOut, staycleanAuthReset, staycleanAuthUpdatePassword, staycleanAuthToken, staycleanCustomerProfile, staycleanCustomerRpc, staycleanCustomerOrders, staycleanAuthenticatedOrder, STAYCLEAN_SUPABASE_URL, STAYCLEAN_PUBLISHABLE_KEY } from './supabase_public.js?v=auth-redirect-20261230';
 
 const escapeCatalogText = value => String(value ?? '').replace(/[&<>"']/g, ch =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -273,14 +273,25 @@ class TiendaStandaloneApp {
 
     const fragment = new URLSearchParams(location.hash.slice(1));
     const query = new URLSearchParams(location.search);
-    const recovering = fragment.get('type') === 'recovery' || fragment.has('error_code') || query.has('recuperar') || query.has('error_code');
-    if (recovering) {
-      this.recoveryToken = fragment.get('access_token');
+    const type = fragment.get('type') || query.get('type');
+    const token = fragment.get('access_token');
+    const failed = fragment.has('error_code') || query.has('error_code') || fragment.has('error') || query.has('error');
+    const recovering = type === 'recovery' || query.has('recuperar');
+    const confirming = type === 'signup' || type === 'email';
+    if (recovering || confirming || failed) {
       query.delete('recuperar');
-      for (const key of ['error', 'error_code', 'error_description', 'code']) query.delete(key);
+      for (const key of ['error', 'error_code', 'error_description', 'code', 'type']) query.delete(key);
       history.replaceState(history.state, '', location.pathname + (query.size ? '?' + query : ''));
-      if (this.recoveryToken) this.showAccountMode('newPassword');
-      else this.showAccountMode('reset', 'El enlace venció. Pedí uno nuevo.');
+      if (recovering && token && !failed) {
+        this.recoveryToken = token;
+        this.showAccountMode('newPassword');
+      } else if (recovering) {
+        this.showAccountMode('reset', 'El enlace venció. Pedí uno nuevo.');
+      } else if (confirming && token && !failed) {
+        this.showAccountMode('login', 'El enlace de confirmación se abrió correctamente. Ingresá con tu correo y contraseña.');
+      } else {
+        this.showAccountMode('login', 'El enlace no es válido o venció. Intentá ingresar; si todavía no confirmaste tu cuenta, reenviá la confirmación.');
+      }
     }
   }
 
@@ -294,6 +305,7 @@ class TiendaStandaloneApp {
       login: ['Iniciar sesión', 'Ingresar'],
       signup: ['Crear cuenta', 'Registrarme'],
       reset: ['Recuperar contraseña', 'Enviar enlace'],
+      resend: ['Reenviar confirmación', 'Enviar correo'],
       newPassword: ['Elegí una nueva contraseña', 'Guardar contraseña'],
       account: ['Mi cuenta', '']
     };
@@ -303,7 +315,7 @@ class TiendaStandaloneApp {
     this.accountMode = mode;
     password.value = '';
     this.hideAccountPassword();
-    email.required = mode === 'login' || mode === 'signup' || mode === 'reset';
+    email.required = mode === 'login' || mode === 'signup' || mode === 'reset' || mode === 'resend';
     email.disabled = !email.required;
     password.required = mode === 'login' || mode === 'signup' || mode === 'newPassword';
     password.disabled = !password.required;
@@ -318,9 +330,10 @@ class TiendaStandaloneApp {
     form.querySelector('[type="submit"]').textContent = submit;
     this.accountMessage.textContent = message;
     const actions = {
-      login: ['signup', 'reset'],
-      signup: ['login'],
+      login: ['signup', 'reset', 'resend'],
+      signup: ['login', 'resend'],
       reset: ['login'],
+      resend: ['login'],
       newPassword: [],
       account: ['profile', 'orders', 'logout']
     };
@@ -343,9 +356,20 @@ class TiendaStandaloneApp {
     this.accountMessage.textContent = '';
     try {
       switch (this.accountMode) {
-        case 'signup':
-          await staycleanAuthSignUp(email, password);
-          this.showAccountMode('login', 'Revisá tu correo para confirmar la cuenta.');
+        case 'signup': {
+          const session = await staycleanAuthSignUp(email, password);
+          if (session?.access_token && session?.refresh_token) {
+            await this.restoreCustomerSession();
+            this.accountDialog.close();
+            if (!this.customerProfile) await this.openProfileModal();
+          } else {
+            this.showAccountMode('login', 'Revisá tu correo y Correo no deseado. Si ya confirmaste la cuenta, ingresá con tu contraseña; si no recibiste el enlace, podés reenviarlo.');
+          }
+          break;
+        }
+        case 'resend':
+          await staycleanAuthResend(email);
+          this.showAccountMode('login', 'Si tu cuenta está pendiente de confirmar, recibirás un nuevo enlace. Revisá también Correo no deseado.');
           break;
         case 'reset':
           await staycleanAuthReset(email, new URL('../../tienda/', import.meta.url).href);
@@ -367,7 +391,16 @@ class TiendaStandaloneApp {
           break;
       }
     } catch (error) {
-      this.accountMessage.textContent = error.message;
+      const code = String(error.code || '');
+      if (code === 'email_not_confirmed') {
+        this.showAccountMode('resend', 'Todavía no confirmaste tu correo. Pedí un nuevo enlace.');
+      } else if (code === 'invalid_credentials') {
+        this.accountMessage.textContent = 'Correo o contraseña incorrectos. Revisá los datos o recuperá tu contraseña.';
+      } else if (code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') {
+        this.accountMessage.textContent = 'Se alcanzó el límite de envíos. Esperá un momento antes de volver a intentar.';
+      } else {
+        this.accountMessage.textContent = error.message;
+      }
     } finally {
       this.accountBusy = button.disabled = false;
     }

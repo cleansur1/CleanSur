@@ -28,8 +28,16 @@ export const staycleanStaffOrders = async (token) => {
 
 const AUTH_KEY='stayclean_customer_auth_v1';
 export const staycleanAuthSession=()=>{try{return JSON.parse(localStorage.getItem(AUTH_KEY)||'null')}catch{return null}};
-const authFetch=async(path,body,token,method='POST')=>{const r=await fetch(STAYCLEAN_SUPABASE_URL+path,{method,headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const x=await r.json().catch(()=>({}));if(!r.ok)throw Error(x.msg||x.error_description||x.message||'Error de autenticación');return x};
-export const staycleanAuthSignUp=async(email,password)=>authFetch('/auth/v1/signup',{email,password});
+const authFetch=async(path,body,token,method='POST')=>{const r=await fetch(STAYCLEAN_SUPABASE_URL+path,{method,headers:{apikey:STAYCLEAN_PUBLISHABLE_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const x=await r.json().catch(()=>({}));if(!r.ok){const e=Error(x.msg||x.error_description||x.message||'Error de autenticación');e.code=x.error_code||x.code||x.error;throw e;}return x};
+// The published shop is a GitHub Pages project, not the owner site's root.
+export const staycleanAuthRedirect = () => new URL('../../tienda/', import.meta.url).href;
+const authRedirectPath = path => path + '?' + new URLSearchParams({redirect_to: staycleanAuthRedirect()});
+export const staycleanAuthSignUp=async(email,password)=>{
+  const s=await authFetch(authRedirectPath('/auth/v1/signup'),{email,password});
+  if(s?.access_token && s?.refresh_token) localStorage.setItem(AUTH_KEY,JSON.stringify(s));
+  return s;
+};
+export const staycleanAuthResend = email => authFetch(authRedirectPath('/auth/v1/resend'), { email, type: 'signup' });
 export const staycleanAuthSignIn=async(email,password)=>{const s=await authFetch('/auth/v1/token?grant_type=password',{email,password});localStorage.setItem(AUTH_KEY,JSON.stringify(s));return s};
 export const staycleanAuthSignOut=async()=>{const s=staycleanAuthSession();if(s?.access_token)await authFetch('/auth/v1/logout',{},s.access_token).catch(()=>{});localStorage.removeItem(AUTH_KEY)};
 export const staycleanAuthReset = (email, redirectTo) => authFetch(

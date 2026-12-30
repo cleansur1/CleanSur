@@ -535,6 +535,7 @@
       <div class="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-[#0E3A6B]">
         <button type="button" data-account-action="signup" class="underline">Registrarme</button>
         <button type="button" data-account-action="reset" class="underline">Olvidé mi contraseña</button>
+        <button type="button" data-account-action="resend" class="underline">Reenviar confirmación de correo</button>
         <button type="button" data-account-action="login" class="underline">Volver a iniciar sesión</button>
         <button type="button" data-account-action="profile" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Mis datos</span><span class="block text-xs font-normal text-slate-600">Editá tu contacto y dirección de entrega</span></button>
         <button type="button" data-account-action="orders" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-left hover:bg-sky-50"><span class="block font-bold">Historial de compras</span><span class="block text-xs font-normal text-slate-600">Consultá pedidos, remitos y facturas</span></button>
@@ -559,7 +560,7 @@
     <div data-store-dialog-content class="space-y-4 p-6 text-sm text-slate-800"></div>
   </dialog>
 
-  <script type="module" src="js/tienda_standalone.js?v=aroma-stock-1"></script>
+  <script type="module" src="js/tienda_standalone.js?v=auth-redirect-20261230"></script>
 <style>
 #productDetailModal:not(.hidden){display:flex!important;position:fixed!important;inset:0!important;height:100vh;height:100dvh;overflow:hidden!important;align-items:center;justify-content:center;box-sizing:border-box;padding:12px;padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom));overscroll-behavior:none;z-index:100}
 #productDetailModal #productDetailContent{flex:0 1 auto;min-height:0;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;animation:none!important}
