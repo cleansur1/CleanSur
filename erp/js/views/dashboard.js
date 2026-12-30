@@ -30,7 +30,7 @@ export const DashboardView = {
     }
     const debtors=[...pendingByCustomer.values()].sort((a,b)=>b.total-a.total);
     const productsById = new Map(products.map(product => [product.id, product]));
-    const profits = new Map(sales.map(sale => [sale, saleProfit(sale, productsById)]));
+    const profits = new Map(sales.map(sale => [sale, saleProfit({...sale, total: sale.receipt_adjusted_total ?? sale.total}, productsById)]));
     const measured = [...profits.values()].filter(Boolean);
     const profit = measured.reduce((sum, result) => sum + result.amount, 0);
     const estimatedCount = measured.filter(result => result.estimated).length;
@@ -55,9 +55,9 @@ export const DashboardView = {
       });
     }
 
-    const eligible = products.filter(p => p.active !== false && Number(p.caviahue_cost)>0 && Number(p.sale_price)>0);
-    const averageMarkup = eligible.length ? eligible.reduce((sum,p)=>{const cost=Number(p.caviahue_cost)*Number(p.sale_to_base_factor||1);return sum+(Number(p.sale_price)-cost)/cost*100;},0)/eligible.length : null;
-    const missingCosts = products.filter(p=>p.active!==false && !(Number(p.caviahue_cost)>0));
+    // Use the same sales and costs as the gross-profit KPI; never divide a partial profit by all revenue.
+    const measuredRevenue = measured.reduce((sum, result) => sum + Math.round((result.cost + result.amount) * 100), 0) / 100;
+    const salesMargin = measuredRevenue > 0 ? profit / measuredRevenue * 100 : null;
     container.innerHTML = `
       <style>
         @media (max-width: 767px) {
@@ -137,9 +137,11 @@ export const DashboardView = {
           </div>
 
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <div class="text-xs font-medium uppercase text-slate-500">Rentabilidad promedio sobre costo</div>
-            <div class="text-xl font-bold text-emerald-700">${averageMarkup===null?'Sin datos':Formatter.percent(averageMarkup)}</div>
-            <div class="text-[11px] text-slate-500">${eligible.length} productos evaluados · ${missingCosts.length} sin costo válido</div>
+            <div class="text-xs font-medium uppercase text-slate-500">Margen bruto de ventas</div>
+            <div class="text-xl font-bold ${salesMargin !== null && salesMargin < 0 ? 'text-rose-700' : 'text-emerald-700'}">${salesMargin===null?'Sin datos':Formatter.percent(salesMargin)}</div>
+            <div class="text-[11px] text-slate-500">Ganancia bruta / facturación · ${measured.length} ventas evaluadas</div>
+            ${missingCount ? `<div class="text-[11px] text-amber-700">Margen parcial · ${missingCount} ventas sin costo completo</div>` : ''}
+            ${estimatedCount ? '<div class="text-[11px] text-slate-500">Incluye costos actuales estimados</div>' : ''}
           </div>
           <!-- Stock Valorizado -->
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
